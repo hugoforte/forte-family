@@ -39,9 +39,9 @@ describe("decide", () => {
     }
   });
 
-  it("lists exactly the changes ADR-0005 makes always Proposals", () => {
+  it("lists exactly the changes ADR-0005 and ADR-0014 make always Proposals", () => {
     expect([...ALWAYS_PROPOSALS].sort()).toEqual(
-      ["addEventForSomeoneElse", "assignChore", "changeReward", "delete", "messageChildBeyondReminder"].sort(),
+      ["addEventForSomeoneElse", "assignChore", "assignTaskToSomeoneElse", "changeReward", "delete", "messageChildBeyondReminder"].sort(),
     );
   });
 });
@@ -76,14 +76,60 @@ describe("decide for a Child", () => {
     expect(decide("member", "act", "delete", { area: "health", child: false })).toBe("allow");
   });
 
+  it("lets a Child at Act only do their own part in the Calendar, and a Parent anything", () => {
+    const calendar = { area: "calendar", child: true } as const;
+    expect(decide("member", "act", "doOwn", calendar)).toBe("allow");
+    for (const change of ["add", "edit", ...ALWAYS_PROPOSALS] as Change[]) {
+      expect(decide("member", "act", change, calendar)).toBe("propose");
+      expect(decide("member", "act", change, { area: "calendar", child: false })).toBe("allow");
+    }
+  });
+
+  it("lets a Child at Act only do their own part in Tasks, and a Parent anything", () => {
+    const tasks = { area: "tasks", child: true } as const;
+    expect(decide("member", "act", "doOwn", tasks)).toBe("allow");
+    for (const change of ["add", "edit", ...ALWAYS_PROPOSALS] as Change[]) {
+      expect(decide("member", "act", change, tasks)).toBe("propose");
+      expect(decide("member", "act", change, { area: "tasks", child: false })).toBe("allow");
+    }
+  });
+
+  it("lets a Child at Act only do their own part in Food, and a Parent anything", () => {
+    const food = { area: "food", child: true } as const;
+    expect(decide("member", "act", "doOwn", food)).toBe("allow");
+    expect(decide("agent", "act", "doOwn", food)).toBe("allow");
+    for (const change of ["add", "edit", ...ALWAYS_PROPOSALS] as Change[]) {
+      expect(decide("member", "act", change, food)).toBe("propose");
+      expect(decide("agent", "act", change, food)).toBe("propose");
+      expect(decide("member", "act", change, { area: "food", child: false })).toBe("allow");
+    }
+  });
+
+  it("lets a Child at Act only do their own part in Meetings, and a Parent anything", () => {
+    const meetings = { area: "meetings", child: true } as const;
+    expect(decide("member", "act", "doOwn", meetings)).toBe("allow");
+    for (const change of ["add", "edit", ...ALWAYS_PROPOSALS] as Change[]) {
+      expect(decide("member", "act", change, meetings)).toBe("propose");
+      expect(decide("member", "act", change, { area: "meetings", child: false })).toBe("allow");
+    }
+  });
+
+  it("lets a Child at Act only do their own part in Notes, and a Parent anything", () => {
+    const notes = { area: "notes", child: true } as const;
+    expect(decide("member", "act", "doOwn", notes)).toBe("allow");
+    for (const change of ["add", "edit", ...ALWAYS_PROPOSALS] as Change[]) {
+      expect(decide("member", "act", change, notes)).toBe("propose");
+      expect(decide("member", "act", change, plain)).toBe("allow");
+    }
+  });
+
   it("still refuses at See and proposes everything at Suggest", () => {
     expect(decide("member", "see", "doOwn", child)).toBe("refuse");
     expect(decide("member", "suggest", "doOwn", child)).toBe("propose");
     expect(decide("member", "act", "read", child)).toBe("allow");
   });
 
-  it("changes nothing in other Areas, or for a Parent", () => {
-    expect(decide("member", "act", "add", { area: "notes", child: true })).toBe("allow");
+  it("changes nothing for a Parent", () => {
     expect(decide("member", "act", "add", { area: "choresAndRewards", child: false })).toBe("allow");
     expect(decide("agent", "act", "add", { area: "choresAndRewards", child: false })).toBe("allow");
   });

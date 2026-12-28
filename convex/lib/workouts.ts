@@ -190,6 +190,16 @@ export function sameWorkout(fields: WorkoutFields, workout: Doc<"workouts">): bo
   );
 }
 
+type Bout = { at: number; title: string; exercises: { exerciseId: string; sets: WorkoutSet[] }[] };
+
+// The same bout of training, in other words perhaps: the same start with the same Sets of
+// the same Exercises. Without any Set its title has to be the same too.
+export function isSameBout(one: Bout, other: Bout): boolean {
+  const done = ({ exercises }: Bout) => canonical(exercises.map(({ exerciseId, sets }) => ({ exerciseId, sets })));
+  const title = (bout: Bout) => bout.title.trim().toLowerCase();
+  return one.at === other.at && done(one) === done(other) && (one.exercises.some(({ sets }) => sets.length > 0) || title(one) === title(other));
+}
+
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 // "Push day (Sam, Dec 20, 3 Exercises, 15 Sets)", the day where it was done.
@@ -246,7 +256,7 @@ const add: ProposalKind<AddArgs> = {
     const member = await memberFor(ctx, args.memberId);
     const { memberId: _, ...fields } = args;
     await ctx.db.insert("workouts", { ...fields, memberId: member._id, exercises: await withNames(ctx, fields.exercises), version: 1 });
-    await programWorkoutMoved(ctx, member._id, [fields.program?.id]);
+    await programWorkoutMoved(ctx, member._id, undefined, fields.program?.id);
     await recordChangeIn(ctx, "training", "workout.added", proposer, member._id, describeWorkout(args, member.name));
   },
 };
@@ -276,7 +286,7 @@ const edit: ProposalKind<EditArgs> = {
       program: fields.program,
       version: workout.version + 1,
     });
-    await programWorkoutMoved(ctx, workout.memberId, [workout.program?.id, fields.program?.id]);
+    await programWorkoutMoved(ctx, workout.memberId, workout.program?.id, fields.program?.id);
     const member = await ctx.db.get("members", workout.memberId);
     const activityId = await recordChangeIn(ctx, "training", "workout.changed", proposer, workout.memberId, describeWorkout({ ...fields, timeZone: fields.timeZone ?? workout.timeZone }, member?.name));
     await keepEarlierVersion(ctx, proposer, activityId, "workout", workout._id, workout.version + 1, editedWorkoutFields(workout));
@@ -303,7 +313,7 @@ const remove: ProposalKind<DeleteArgs> = {
     const workout = await workoutFor(ctx, args.workoutId, args.version, args.memberId);
     await ctx.db.delete("workouts", workout._id);
     await dropEarlierVersions(ctx, "workout", workout._id);
-    await programWorkoutMoved(ctx, workout.memberId, [workout.program?.id]);
+    await programWorkoutMoved(ctx, workout.memberId, workout.program?.id, undefined);
     const member = await ctx.db.get("members", workout.memberId);
     await recordChangeIn(ctx, "training", "workout.deleted", proposer, workout.memberId, describeWorkout(workout, member?.name));
   },

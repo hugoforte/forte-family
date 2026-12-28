@@ -13,10 +13,10 @@ export const MAX_DEVICES = 10;
 // A bound on the read: syncReminder leaves at most one per Chore.
 export const MAX_REMINDERS_PER_CHORE = 10;
 
-// Sends to every device of these Members, whatever their Access.
-export async function sendTo(ctx: MutationCtx, memberIds: Id<"members">[], message: PushMessage): Promise<void> {
+// Sends to every device of these Members, whatever their Access, at once or after a while.
+export async function sendTo(ctx: MutationCtx, memberIds: Id<"members">[], message: PushMessage, afterMs = 0): Promise<void> {
   if (!vapid() || memberIds.length === 0) return;
-  await ctx.scheduler.runAfter(0, internal.pushNode.send, { memberIds: [...new Set(memberIds)], message });
+  await ctx.scheduler.runAfter(afterMs, internal.pushNode.send, { memberIds: [...new Set(memberIds)], message });
 }
 
 // Tells these Members of something in Chores and Rewards: only those who

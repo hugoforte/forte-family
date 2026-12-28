@@ -7,8 +7,9 @@ import type { Doc, Id } from "../../convex/_generated/dataModel";
 // What backups:status answers, or an Error it throws.
 const backups = vi.hoisted(() => ({ status: undefined as unknown }));
 
-vi.mock("convex/react", () => ({
-  useQuery: (query: Parameters<typeof getFunctionName>[0]) => {
+vi.mock("convex/react", async () => {
+  const { queriesFrom } = await import("../test/queriesFrom");
+  const useQuery = (query: Parameters<typeof getFunctionName>[0]) => {
     const name = getFunctionName(query);
     if (name === "backups:status") {
       if (backups.status instanceof Error) throw backups.status;
@@ -21,9 +22,9 @@ vi.mock("convex/react", () => ({
       return { workerSetUp: false, waiting: 0, workerSeenAt: null, lastCheck: null };
     }
     throw new Error(`Unexpected query ${name}`);
-  },
-  useMutation: () => async () => false,
-}));
+  };
+  return { useQuery, useQueries: queriesFrom(useQuery), useMutation: () => async () => false };
+});
 vi.mock("@workos-inc/authkit-react", () => ({
   useAuth: () => ({ signOut: () => {} }),
 }));

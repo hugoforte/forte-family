@@ -13,22 +13,24 @@ type Props<Opened, Typed> = {
   title: string;
   // What the lists are, when they cannot load: "The Visits".
   what: string;
-  // Said when the Access to this Health is gone while the form is open.
+  // Also said when the Access to this Health goes while something is typed.
   lost: string;
   open: OpenForm<Opened, Typed>;
+  // The form has two columns on a laptop.
+  isFormWide?: boolean;
   form: (shown: Shown & { onDone: Notify }) => ReactNode;
   // `clear` takes away the message of the change before. The page stays with
   // its Member `during` a change, so that what comes of it is not missed.
   lists: (shown: Shown & { notify: Notify; clear: () => void; during: During }) => ReactNode;
 };
 
-// A page of Health with a list and one form: Visits, and Medications. The form
+// A page of Health with a list and one form: Visits, Medications and Reports. The form
 // takes the place of the lists while it is open. What is typed lives above the
 // page (openForm.tsx). A button that opens the form says with which record in
 // data-opens, "new" for none, and gets the focus back when the form closes.
 export function HealthFormPage<Opened extends { _id: string }, Typed>(props: Props<Opened, Typed>) {
   return (
-    <section className={`page ${props.open.form ? "" : "page-columns"}`}>
+    <section className={`page ${props.open.form && !props.isFormWide ? "" : "page-columns"}`}>
       <ShowErrorMessage>
         <Content {...props} />
       </ShowErrorMessage>
@@ -75,8 +77,8 @@ function Content<Opened extends { _id: string }, Typed>({ title, what, lost, ope
   useEffect(() => {
     if (!lostSight) return;
     close();
-    setMessage({ lost });
-  }, [lostSight, close, lost]);
+    setMessage({ lost: `You no longer have Access to this Health.${unsaved ? ` ${lost}` : ""}` });
+  }, [lostSight, close, lost, unsaved]);
 
   // The form that closes had the focus: it goes back to what opened it, before
   // the page's message would take it.

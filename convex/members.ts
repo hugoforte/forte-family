@@ -5,16 +5,31 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { getCurrentMember, requireMember, requireParent } from "./lib/access";
 import { recordActivity } from "./lib/activity";
+import { forgetUseOf } from "./lib/agentUse";
 import { normalizeEmail, requireName, requireValidEmail } from "./lib/email";
 import { AREAS } from "./lib/accessRules";
-import { markDecided, MAX_WAITING_PER_PROPOSER } from "./lib/proposals";
+import { markDecided, MAX_WAITING_IN_ALL } from "./lib/proposals";
 import { themeIdValidator } from "./lib/themes";
 import { dropAiWorkOf } from "./aiWork";
 import { dropConnectionsOf } from "./connections";
+import { dropCalendarsOf } from "./lib/calendarCopy";
 import { releaseChoresOf } from "./lib/chores";
+import { dropSharesOfMember } from "./lib/healthAccess";
+import { releaseMealsOf } from "./lib/meals";
+import { releaseMeetingsOf } from "./lib/familyMeeting";
+import { forgetMeetingReminderOf } from "./lib/meetingReminders";
+import { releaseAgendaOf } from "./lib/meetings";
+import { releaseNotesOf } from "./lib/notes";
 import { forgetDevicesOf } from "./lib/notify";
 import { dropEnrollmentOf } from "./lib/programs";
+import { releaseAllOf } from "./lib/projects";
+import { forgetSomeTemplateKeys, releaseTemplatesOf } from "./lib/projectTemplates";
+import { releaseRecipesOf } from "./lib/recipes";
 import { closePurchasesOf } from "./lib/rewards";
+import { releaseItemsOf } from "./lib/shopping";
+import { forgetImportsOf, forgetSomeImportKeys } from "./lib/taskImports";
+import { forgetRemindersOf } from "./lib/taskReminders";
+import { forgetSomeTasks } from "./lib/tasks";
 import { describeSignInSetup, signInSetupView, startSignInSetup } from "./signInSetup";
 import schema, { roleValidator } from "./schema";
 
@@ -124,6 +139,8 @@ export const add = mutation({
 // The person's WorkOS user stays, and gets them nowhere: every function and the
 // MCP endpoint look for the Member of a sign-in, and find none. Their Health
 // records stay in the database, and lib/healthAccess.ts opens them for nobody.
+// What they shared, and what was shared with them, is shared no more, and their
+// own calendars go from the app.
 export const remove = mutation({
   args: { memberId: v.id("members") },
   returns: v.null(),
@@ -146,17 +163,79 @@ export const remove = mutation({
         .withIndex("by_proposer_status", (q) =>
           q.eq("proposerKind", subjectKind).eq("proposerId", memberId).eq("status", "pending"),
         )
-        .take(MAX_WAITING_PER_PROPOSER);
+        .take(MAX_WAITING_IN_ALL);
       for (const proposal of waiting) await markDecided(ctx, proposal, false, parent);
     }
+    const areas = await ctx.db
+      .query("agentAreas")
+      .withIndex("by_member_area", (q) => q.eq("memberId", memberId))
+      .take(AREAS.length);
+    for (const row of areas) await ctx.db.delete("agentAreas", row._id);
+    await forgetUseOf(ctx, memberId);
     await dropAiWorkOf(ctx, member);
     await releaseChoresOf(ctx, member._id);
     await dropEnrollmentOf(ctx, member._id);
     await dropConnectionsOf(ctx, member._id);
     await closePurchasesOf(ctx, member, parent);
     await forgetDevicesOf(ctx, member._id);
+    await forgetRemindersOf(ctx, member._id);
+    await forgetMeetingReminderOf(ctx, member._id);
+    await forgetImportsOf(ctx, member._id);
+    await dropSharesOfMember(ctx, member._id);
+    await dropCalendarsOf(ctx, member._id);
+    await releaseItemsOf(ctx, member._id);
+    await releaseRecipesOf(ctx, member._id);
+    await releaseMealsOf(ctx, member._id);
+    await releaseAgendaOf(ctx, member._id);
+    await releaseMeetingsOf(ctx, member._id);
+    await releaseNotesOf(ctx, member, parent._id);
+    await releaseTemplatesOf(ctx, member, parent);
+    await releaseAllOf(ctx, member, parent);
+    await forgetSomeKeys(ctx, memberId);
     await ctx.db.delete("members", memberId);
     await recordActivity(ctx, "member.removed", parent._id, member);
+    return null;
+  },
+});
+
+// The rest of what a Member who was removed leaves in Tasks, Projects and Notes. The
+// Parent who removed them can be gone by now, and then it goes to another one.
+export const releaseRest = internalMutation({
+  args: { memberId: v.id("members"), role: roleValidator, parentId: v.id("members") },
+  returns: v.null(),
+  handler: async (ctx, { memberId, role, parentId }) => {
+    if (await ctx.db.get("members", memberId)) return null;
+    // Parents come first, and the Family always keeps one.
+    const parent = (await ctx.db.get("members", parentId)) ?? (await allMembers(ctx))[0];
+    await releaseAllOf(ctx, { _id: memberId, role }, parent);
+    await releaseNotesOf(ctx, { _id: memberId, role }, parent._id);
+    return null;
+  },
+});
+
+// The rest of the Private Tasks of a Member who was removed.
+export const forgetTasks = internalMutation({
+  args: { memberId: v.id("members") },
+  returns: v.null(),
+  handler: async (ctx, { memberId }) => {
+    if (!(await ctx.db.get("members", memberId))) await forgetSomeTasks(ctx, memberId);
+    return null;
+  },
+});
+
+// The keys of what a Member who leaves ever brought in, saved or started, some at a
+// time: they are kept without a limit while the Member is here, and must not stop the
+// Parent who removes them.
+async function forgetSomeKeys(ctx: MutationCtx, memberId: Id<"members">): Promise<void> {
+  const isMore = [await forgetSomeImportKeys(ctx, memberId), await forgetSomeTemplateKeys(ctx, memberId)];
+  if (isMore.includes(true)) await ctx.scheduler.runAfter(0, internal.members.forgetKeys, { memberId });
+}
+
+export const forgetKeys = internalMutation({
+  args: { memberId: v.id("members") },
+  returns: v.null(),
+  handler: async (ctx, { memberId }) => {
+    if (!(await ctx.db.get("members", memberId))) await forgetSomeKeys(ctx, memberId);
     return null;
   },
 });

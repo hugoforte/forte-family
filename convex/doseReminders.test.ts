@@ -13,7 +13,7 @@ import { RETRY_AFTER_MS } from "./pushNode";
 import { familyWithParentAndChild, newTest } from "./test.setup";
 
 // A status is what it answers a device with; "none" is no answer at all, which
-// ends only for a sender that said how long it waits.
+// ends only for a sender that has a limit of its own.
 const service = vi.hoisted(() => ({ got: [] as { at: number; endpoint: string; payload: string; options: Record<string, unknown> }[], status: new Map<string, number | "none">() }));
 
 vi.mock("web-push", () => {
@@ -27,8 +27,8 @@ vi.mock("web-push", () => {
       WebPushError,
       sendNotification: async ({ endpoint }: { endpoint: string }, payload: string, options: Record<string, unknown>) => {
         const status = service.status.get(endpoint);
-        if (status === "none" && options.timeout === undefined) await new Promise(() => {});
-        if (status === "none") throw new Error("Socket timeout");
+        // The clock goes on while the sender waits, for as long as it does.
+        if (status === "none") return await new Promise(() => vi.advanceTimersByTime(10_000));
         if (status) throw new WebPushError(status);
         service.got.push({ at: Date.now(), endpoint, payload, options });
       },
@@ -131,8 +131,8 @@ describe("a Dose's Reminder", () => {
     // The whole of it: a new field in here is a new thing that a lock screen or
     // a push service could show.
     expect(JSON.parse(payload)).toEqual({ title: "ForteFamily", body: "You have a Reminder. Open the app to see it.", url: "/reminder" });
-    // The timeout is how long we wait, and is not sent.
-    expect(Object.keys(options).sort()).toEqual(["TTL", "timeout", "urgency", "vapidDetails"]);
+    // The agent is what the request goes out through, and is not sent.
+    expect(Object.keys(options).sort()).toEqual(["TTL", "agent", "urgency", "vapidDetails"]);
     const known = JSON.stringify([payload, options, await jobs(f.t), await rows(f.t)]);
     expect(known).not.toMatch(/white|tablet|10 mg|health\/|dose of|taken/i);
   });
@@ -539,8 +539,8 @@ describe("one Dose gives one push", () => {
     service.status.clear();
     await clockTo(f.t, at(12));
     expect(service.got.map(({ at: time, endpoint }) => [time - at(8), endpoint]).sort()).toEqual([
-      [RETRY_AFTER_MS, endpointOf(2)],
-      [RETRY_AFTER_MS, endpointOf(3)],
+      [10_000 + RETRY_AFTER_MS, endpointOf(2)],
+      [10_000 + RETRY_AFTER_MS, endpointOf(3)],
     ]);
   });
 });

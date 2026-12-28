@@ -1,17 +1,19 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { areaOf, type AreaMark } from "../design/area";
+import { useAreas } from "../design/areas";
 import { ChoreText, pointsText, YourPoints } from "../design/choresUi";
 import { Empty } from "../design/Empty";
 import { Icon, type IconName } from "../design/Icon";
-import { HEALTH, useHasHealth } from "../design/healthUi";
 import { PagePart, ShowNothingOnError, useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { formatDay } from "../lib/time";
 import { prefillFor } from "./ProgramCard";
+import { TodayEvents } from "./TodayEvents";
+import { Tonight } from "./Tonight";
 
 // What waits for this Member, what comes next, and the way into each built
 // Area. Every part loads and fails apart from the others (PagePart), and one
@@ -32,6 +34,12 @@ export function Home({ viewer }: { viewer: Doc<"members"> }) {
           <YourChores memberId={viewer._id} />
         </PagePart>
       )}
+      <ShowNothingOnError what="way to today's Events">
+        <TodayEvents now={now} />
+      </ShowNothingOnError>
+      <ShowNothingOnError what="line of tonight's dinner">
+        <Tonight now={now} />
+      </ShowNothingOnError>
       <PagePart what="Your next workout" failed={(message) => <WorkoutSection>{message}</WorkoutSection>}>
         <NextWorkout memberId={viewer._id} />
       </PagePart>
@@ -44,8 +52,8 @@ export function Home({ viewer }: { viewer: Doc<"members"> }) {
           <PagePart what="Training" failed={() => <AreaTile {...TRAINING} />}>
             <TrainingTile memberId={viewer._id} />
           </PagePart>
-          <ShowNothingOnError what="way to Health">
-            <HealthTile />
+          <ShowNothingOnError what="list of Areas">
+            <OtherTiles />
           </ShowNothingOnError>
         </ul>
       </div>
@@ -152,11 +160,12 @@ function YourChores({ memberId }: { memberId: Id<"members"> }) {
 
   // The button pressed goes with its Chore, before or after the answer comes.
   // The keyboard and a screen reader then go on from what came of it, and the
-  // page stays where it is.
+  // page stays where it is. Before the page is painted: a key pressed right
+  // after that finds the focus there.
   const [pressed, setPressed] = useState<Id<"chores"> | null>(null);
   const gone = !list?.chores.some((c) => c._id === pressed && c.status === "open");
   const outcome = useRef<HTMLParagraphElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (gone && (document.activeElement === null || document.activeElement === document.body)) outcome.current?.focus({ preventScroll: true });
   }, [message, error, gone]);
 
@@ -267,10 +276,10 @@ function TrainingTile({ memberId }: { memberId: Id<"members"> }) {
   return <AreaTile {...TRAINING} />;
 }
 
-// The same words for everyone, always: a count here could be read over
-// someone's shoulder.
-function HealthTile() {
-  return useHasHealth() ? <AreaTile {...HEALTH} /> : null;
+// The Areas that have no tab. The same words for everyone, always: a count here
+// could be read over someone's shoulder.
+function OtherTiles() {
+  return useAreas().map((area) => <AreaTile key={area.to} {...area} />);
 }
 
 function AreaTile({ to, icon, name, about }: Area) {

@@ -4,9 +4,25 @@
 import { v, type Infer } from "convex/values";
 import { env } from "../_generated/server";
 
-// url is a path in the app; the service worker opens nothing else.
-export const pushMessageValidator = v.object({ title: v.string(), body: v.string(), url: v.string() });
+// url is a path in the app; the service worker opens nothing else. Of two with
+// one tag a device shows the second in the place of the first.
+export const pushMessageValidator = v.object({ title: v.string(), body: v.string(), url: v.string(), tag: v.optional(v.string()) });
 export type PushMessage = Infer<typeof pushMessageValidator>;
+
+// What a push about Tasks is about, to one Member (lib/taskReminders.ts): the
+// Tasks due on a day, those due after one instant and up to another, or those
+// given to them. Ids and times only: Convex keeps the arguments of a job, so the
+// words are made when it is sent.
+export const taskNoticeValidator = v.union(
+  v.object({ kind: v.literal("morning"), day: v.number() }),
+  v.object({ kind: v.literal("due"), after: v.number(), until: v.number() }),
+  v.object({ kind: v.literal("given"), at: v.number(), taskIds: v.array(v.id("tasks")) }),
+);
+export type TaskNotice = Infer<typeof taskNoticeValidator>;
+
+// The Family Meeting of a day, by its number (lib/meetingReminders.ts).
+export const meetingNoticeValidator = v.object({ day: v.number() });
+export type MeetingNotice = Infer<typeof meetingNoticeValidator>;
 
 export type Vapid = { publicKey: string; privateKey: string; subject: string };
 
@@ -38,3 +54,8 @@ export function vapid(): Vapid | null {
   const subject = env.VAPID_SUBJECT?.trim();
   return publicKey && privateKey && subject ? { publicKey, privateKey, subject } : null;
 }
+
+// Whether the look at each quarter of an hour tells anybody anything. Not where made-up
+// data is allowed: a restore drill puts the Family's data there for a while, and none of it
+// may send a push.
+export const sendsByItself = (): boolean => env.ALLOW_DEMO_SEED !== "true" && vapid() !== null;

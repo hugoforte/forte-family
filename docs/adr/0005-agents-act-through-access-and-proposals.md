@@ -8,4 +8,4 @@ An Agent acts for one Member and never sees more than that Member may. On top of
 
 ## Consequences
 
-Every write in the backend names its Area and checks the caller's Access and the fixed Proposal list, and the Parents' queue of Proposals is part of the product from slice 2.
+Every write in the backend names its Area and checks the caller's Access and the fixed Proposal list, and the Parents' queue of Proposals is part of the product from slice 2. All tools of an Agent share one daily budget ([ADR-0022](0022-an-agent-puts-things-on-the-list-and-reads-words-as-data.md)).

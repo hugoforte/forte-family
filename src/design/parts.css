@@ -42,6 +42,10 @@
   --ff-warn-ink: #78350f;
   --ff-skip: #1c1917;
   --ff-on-skip: #ffffff;
+  /* What is made for a printer is the same in every theme, also in the dark. */
+  --ff-paper: #ffffff;
+  --ff-paper-ink: #000000;
+  --ff-paper-line: #6b6b6b;
 
   --ff-r: 0.5rem;
   --ff-r-sm: 0.375rem;
@@ -67,6 +71,41 @@
   --ff-col-min: 20rem; /* the narrowest a column gets beside another */
 }
 
+/* The colors of the Family's calendars (CALENDAR_COLORS in calendarRules.ts), the
+   same in every theme: a Parent picked the teal one, and it stays teal. A part
+   draws with --ff-item, which is gray where no calendar's color is set. */
+:root {
+  --ff-cal-teal: #0f766e;
+  --ff-cal-blue: #2563eb;
+  --ff-cal-purple: #7c3aed;
+  --ff-cal-pink: #d0207a;
+  --ff-cal-red: #c81e1e;
+  --ff-cal-orange: #c2500a;
+  --ff-cal-yellow: #94680a;
+  --ff-cal-green: #2c7a2c;
+  --ff-item: var(--ff-ink-3);
+}
+@media not print {
+  html[data-theme="dark"] {
+    --ff-cal-teal: #2dd4bf;
+    --ff-cal-blue: #74aefc;
+    --ff-cal-purple: #b39dfb;
+    --ff-cal-pink: #f687c0;
+    --ff-cal-red: #fa7b7b;
+    --ff-cal-orange: #fd9a4e;
+    --ff-cal-yellow: #f2cb3a;
+    --ff-cal-green: #7ddb7d;
+  }
+}
+[data-color="teal"] { --ff-item: var(--ff-cal-teal); }
+[data-color="blue"] { --ff-item: var(--ff-cal-blue); }
+[data-color="purple"] { --ff-item: var(--ff-cal-purple); }
+[data-color="pink"] { --ff-item: var(--ff-cal-pink); }
+[data-color="red"] { --ff-item: var(--ff-cal-red); }
+[data-color="orange"] { --ff-item: var(--ff-cal-orange); }
+[data-color="yellow"] { --ff-item: var(--ff-cal-yellow); }
+[data-color="green"] { --ff-item: var(--ff-cal-green); }
+
 /* Each Area's sign, white, for a theme to draw as a picture or as a mask. */
 :root, [data-area="home"] {
   --ff-sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 11l9-7 9 7M5 10v10h5v-6h4v6h5V10'/%3E%3C/svg%3E");
@@ -85,6 +124,21 @@
 }
 [data-area="health"] {
   --ff-sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20s-7-4.4-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.6-7 10-7 10z'/%3E%3Cpath d='M8 11h2l1-2 2 4 1-2h2'/%3E%3C/svg%3E");
+}
+[data-area="calendar"] {
+  --ff-sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='5' width='17' height='15' rx='2'/%3E%3Cpath d='M3.5 10h17M8 3v4M16 3v4'/%3E%3C/svg%3E");
+}
+[data-area="tasks"] {
+  --ff-sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.5 6H20M10.5 12H20M10.5 18H20'/%3E%3Cpath d='M3.5 6l1.5 1.5L7.5 5M3.5 12l1.5 1.5L7.5 11M3.5 18l1.5 1.5L7.5 17'/%3E%3C/svg%3E");
+}
+[data-area="food"] {
+  --ff-sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 3v8M5 3v5a2 2 0 004 0V3M7 11v10'/%3E%3Cpath d='M17 21V3c-2 1-3 4-3 7v3h3'/%3E%3C/svg%3E");
+}
+[data-area="meetings"] {
+  --ff-sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h11v8H8l-4 3z'/%3E%3Cpath d='M15 9h5v10l-3-2.5h-6V13'/%3E%3C/svg%3E");
+}
+[data-area="notes"] {
+  --ff-sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3h9l4 4v14H6z'/%3E%3Cpath d='M14 3v5h5M9 13h7M9 17h5'/%3E%3C/svg%3E");
 }
 [data-area="family"] {
   --ff-sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round'%3E%3Ccircle cx='9' cy='8' r='3'/%3E%3Cpath d='M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6'/%3E%3Ccircle cx='17' cy='9' r='2.4'/%3E%3Cpath d='M15.5 14.2c3 .2 5.5 2.6 5.5 5.8'/%3E%3C/svg%3E");
@@ -218,9 +272,9 @@
   .card.warn > .btn { background: var(--ff-card); }
 
   .list { overflow: hidden; border-radius: var(--ff-r); background: var(--ff-card); }
-  /* In a card it is a part of the card. */
-  .card .list { border: 0; border-radius: 0; background: none; box-shadow: none; }
-  .card .list > li { padding-right: 0; padding-left: 0; }
+  /* In a card it is a part of the card, and in a row a part of the row. */
+  :is(.card, .value-earlier) .list { border: 0; border-radius: 0; background: none; box-shadow: none; }
+  :is(.card, .value-earlier) .list > li { padding-right: 0; padding-left: 0; }
   /* :where() keeps these weak, so a screen's own spacing wins here too. Large
      text puts what is at a row's end under its .row-main. */
   :where(.list > li) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: 2.75rem; padding: 0.5rem 1rem; }
@@ -232,6 +286,8 @@
   /* Its gaps do not grow with large text, so a long word still fits beside its icon. */
   .row { display: flex; align-items: center; gap: 16px; min-height: 4rem; padding: 0.5rem 16px; transition: background-color 0.15s; }
   .row:hover { background: var(--ff-sunken); }
+  button.row { width: 100%; text-align: left; }
+  button.row[aria-disabled="true"] { opacity: 0.5; }
   /* The list cuts off what stands out of it. */
   .row:focus-visible { outline-offset: -3px; }
   .row-main { flex: 1 1 6rem; min-width: 0; }
@@ -328,7 +384,219 @@
   .kv { display: flex; flex-direction: column; gap: 0.375rem; font-size: 0.9375rem; line-height: 1.375rem; }
   .kv > div { display: flex; flex-wrap: wrap; column-gap: 1rem; }
   .kv dt { flex: 0 1 8.25rem; color: var(--ff-ink-2); }
+  .kv dt, .kv dd { max-width: 100%; }
   .kv dd { flex: 1 1 6rem; font-weight: var(--ff-medium); font-variant-numeric: tabular-nums; }
+
+  .kv dd .meta { font-weight: 400; }
+
+  /* ---------- Calendar ---------- */
+  /* Which week it is, and the ways to the others: under it on a phone, each as
+     wide as the next. They stay where they are from week to week, also when the
+     way back to today comes and goes. */
+  .week-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 0.5rem; }
+  .week-head > h2 { display: flex; align-items: center; min-height: 2.75rem; }
+  .week-today { padding: 0 0.5rem; white-space: nowrap; }
+  .week-moves { display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: 0.5rem; }
+  .week-moves > .btn { flex: 1 1 auto; gap: 0.375rem; padding: 0 0.75rem; white-space: nowrap; }
+  .week-box { container: week / inline-size; }
+  /* A list of days, each with its date at the side. */
+  .week { display: flex; flex-direction: column; gap: 0.5rem; }
+  .day { position: relative; display: grid; grid-template-columns: 3.25rem minmax(0, 1fr); align-items: start; gap: 0.625rem; min-width: 0; padding: 0.625rem; border-radius: var(--ff-r); background: var(--ff-card); }
+  .day-label { display: flex; flex-direction: column; align-items: center; text-align: center; }
+  .dow { font-size: 0.75rem; line-height: 1.2; font-weight: var(--ff-bold); color: var(--ff-ink-2); }
+  .dnum { min-width: 2.25rem; padding: 0.1875rem 0.25rem; border-radius: 999px; font-family: var(--ff-display); font-size: 1.25rem; line-height: 1.875rem; font-weight: var(--ff-bold); font-variant-numeric: tabular-nums; }
+  /* A theme that marks today by its colors hides this line with a transparent
+     one: paper and forced colors, which have none, keep it. */
+  .day[aria-current="date"] { outline: 2px solid var(--ff-accent); outline-offset: -2px; }
+  .day-items { display: flex; flex-direction: column; justify-content: center; gap: 0.375rem; min-width: 0; min-height: 2.75rem; }
+  .day-list { display: flex; flex-direction: column; gap: 0.375rem; min-width: 0; }
+  /* An Event: its calendar's color at its side and behind it. A Chore is gray. */
+  .ev {
+    display: flex; flex-direction: column; justify-content: center; min-width: 0; min-height: 2.75rem; padding: 0.4375rem 0.625rem;
+    border-left: 4px solid var(--ff-item); border-radius: var(--ff-r-sm); background: color-mix(in srgb, var(--ff-item) 12%, var(--ff-card)); color: var(--ff-ink);
+  }
+  .ev-chore { border-left-style: dashed; background: var(--ff-sunken); }
+  @media (hover: hover) {
+    .ev:hover .ev-title { text-decoration: underline; text-underline-offset: 2px; }
+  }
+  /* The start of a very long title: its page has all of it. */
+  .ev-title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; font-size: 0.9375rem; line-height: 1.25rem; font-weight: var(--ff-medium); overflow-wrap: anywhere; }
+  .page-home .ev-title { -webkit-line-clamp: 2; }
+  .ev > .meta { line-height: 1.1875rem; }
+  /* In one piece where there is room, so that its dot never ends a line. */
+  .ev-who { display: inline-block; }
+  .ev > .meta > svg { display: inline; width: 1rem; height: 1rem; vertical-align: -0.1875rem; }
+  /* Drawn as a border: a printer leaves out backgrounds. */
+  .cal-dot { display: inline-block; flex: none; width: 0; height: 0; border: 0.3125rem solid var(--ff-item); border-radius: 999px; }
+  .cal-dots { display: inline-flex; gap: 0.1875rem; margin-left: 0.125rem; vertical-align: 0.0625rem; }
+  /* Very large text on a phone: the date over its Events, so that words stay whole. */
+  @container week (max-width: 15rem) {
+    .day { grid-template-columns: minmax(0, 1fr); }
+    .day-label { flex-direction: row; justify-content: center; gap: 0.375rem; }
+    .day-items { min-height: 0; }
+  }
+  /* The Meal Plan: a Meal has the color of its Area. The days that are over can be
+     folded away in a list, and keep their column on a laptop. */
+  .ev.meal { --ff-item: var(--ff-cal-green); }
+  .past-days, .day-items > .btn { align-self: flex-start; }
+  .folds-past .day-past { display: none; }
+  /* What came of a change, and its button beside it. */
+  .plan-said { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 0.75rem; min-height: 2.75rem; }
+  .plan-said > p { flex: 1 1 12rem; min-width: 0; scroll-margin-top: 1rem; overflow-wrap: anywhere; }
+  .week-key { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 1.25rem; }
+  .cal-key { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; font-size: 0.875rem; line-height: 1.25rem; color: var(--ff-ink-2); }
+  .cal-key > li { display: inline-flex; align-items: center; gap: 0.375rem; min-width: 0; overflow-wrap: anywhere; }
+  .cal-key svg { width: 1rem; height: 1rem; }
+  /* A place or notes, in the lines they were written in. */
+  .event-text { white-space: pre-line; overflow-wrap: anywhere; }
+
+  /* ---------- Tasks ---------- */
+  /* A field and its button on one line, or under each other with large text. */
+  .inline-form { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .inline-form > .input { flex: 1 1 8rem; width: auto; min-width: 0; margin-top: 0; }
+  .inline-form > .btn { flex: none; min-height: 3rem; }
+  /* A row to tick: the box, what it is, and what can be taken back at its end, or
+     under it with large text. The box does not grow with the text. */
+  .task-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 4px; min-width: 0; }
+  .list > .task-row { min-height: 3.25rem; padding: 0.1875rem 0.75rem 0.1875rem 4px; }
+  .tick, .tick-gap { flex: none; width: 44px; }
+  .tick { display: grid; min-height: 44px; place-items: center; }
+  .tick-mark { display: grid; width: 28px; height: 28px; place-items: center; border: 2px solid var(--ff-line); border-radius: 999px; background: var(--ff-field); color: var(--ff-on-accent); transition: background-color 0.15s; }
+  .tick-mark > svg { width: 20px; height: 20px; }
+  .tick[aria-checked="true"] > .tick-mark { border-color: var(--ff-accent); background: var(--ff-accent); }
+  .task-link, .task-text { flex: 1 1 min(9rem, 100% - 48px); min-width: 0; overflow-wrap: anywhere; }
+  .task-link { display: flex; flex-direction: column; justify-content: center; min-height: 2.75rem; padding: 0.25rem 0; }
+  /* The list cuts off what stands out of it. */
+  .list :is(.tick, .task-link):focus-visible { outline-offset: -3px; }
+  .done-text { text-decoration-line: line-through; }
+  .done-text:is(.row-title, .task-text) { font-weight: 400; color: var(--ff-ink-2); }
+  @media (hover: hover) {
+    .tick:hover > .tick-mark { border-color: var(--ff-accent); }
+    .task-link:hover > .row-title { text-decoration-line: underline; text-underline-offset: 2px; }
+    .task-link:hover > .done-text { text-decoration-line: underline line-through; }
+  }
+  /* In sight wherever the list is scrolled to, above the tab bar. */
+  .tick-problem {
+    position: sticky; bottom: calc(5.25rem + env(safe-area-inset-bottom)); z-index: 2;
+    /* A long title or large text leaves room for the list. */
+    max-height: 40dvh; overflow-y: auto;
+    border-radius: var(--ff-r-sm); background: var(--ff-card); box-shadow: 0 0 0 1px var(--ff-line);
+  }
+  /* The Shopping List. The bar to add with is first in the page, for a keyboard and
+     a screen reader, and at the bottom of a phone's screen, under the thumb. What
+     it says makes it taller and moves no row: it lies over the list. */
+  .shopping { container-type: inline-size; display: flex; flex-direction: column; gap: var(--ff-gap); }
+  .shopping > .shopping-lists { display: flex; flex-direction: column; gap: 0.75rem; }
+  .shopping-lists > .section { margin-top: 0.75rem; }
+  .add-bar {
+    display: flex; flex-direction: column; gap: 0.5rem; padding: 0.625rem;
+    border-radius: var(--ff-r); background: var(--ff-card); box-shadow: 0 0 0 1px var(--ff-line);
+  }
+  /* What went wrong is in sight wherever the list is scrolled to, also where the bar
+     scrolls along with the page. */
+  .add-bar:where(:has(> .alert-msg)) { position: sticky; top: 0.5rem; z-index: 2; max-height: 40dvh; overflow-y: auto; }
+  .add-line { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .add-line > .input { flex: 1 1 5rem; width: auto; min-width: 0; margin-top: 0; padding: 0 0.625rem; }
+  .add-line > .input:first-child { flex: 2 1 7rem; }
+  .add-line > .btn { flex: none; min-height: 3rem; padding: 0.125rem 0.875rem; }
+  /* With large text, or a phone on its side, it would leave no room for the list:
+     it stays at the top then. A container knows how large the text is. */
+  @media (min-height: 30rem) and (max-width: 1023.98px) {
+    @container (min-width: 15rem) {
+      .add-bar { order: 1; position: sticky; bottom: calc(var(--ff-over-tabs, 5.25rem) + env(safe-area-inset-bottom)); z-index: 2; max-height: 60dvh; overflow-y: auto; }
+      /* What the keyboard moves to, or was just added, is not under it. */
+      .shopping-lists :is(button, input) { scroll-margin-bottom: 12rem; }
+      .shopping-lists .item-row { scroll-margin-bottom: 16rem; }
+    }
+  }
+  /* A row to tick anywhere on it. */
+  .list > .item-row { flex-wrap: wrap; justify-content: flex-end; gap: 0; min-height: 3.5rem; padding: 0 0.375rem 0 0; }
+  .item-row > .item-text { padding: 0.375rem 0.375rem 0.375rem 1rem; }
+  /* As far in as the names beside a box. */
+  .item-row > .coming { padding-left: calc(28px + 1.5rem); }
+  .item-text { display: block; flex: 1 1 min(9rem, 100%); min-width: 0; overflow-wrap: anywhere; }
+  .tick.item-tick {
+    display: flex; flex: 1 1 min(9rem, 100%); align-items: center; gap: 0.75rem; width: auto; min-width: 0; min-height: 3.5rem;
+    padding: 0.375rem 0.375rem 0.375rem 0.75rem; text-align: left; touch-action: manipulation;
+  }
+  .item-tick > .tick-mark { flex: none; }
+  /* The name of an Aisle, between its rows and those of the one before. */
+  .list > .aisle-head { min-height: 2rem; padding: 0.375rem min(1rem, 16px) 0.25rem; background: var(--ff-sunken); }
+  .aisle-head > h2 { min-width: 0; font-size: 0.875rem; line-height: 1.25rem; color: var(--ff-ink-2); overflow-wrap: anywhere; }
+  .aisle-order { display: flex; flex-direction: column; gap: 0.5rem; }
+  .amount { color: var(--ff-ink); }
+  /* A Recipe to cook with: read from an arm's length, a line at a time. */
+  .list.cook > li { display: block; padding: 0.75rem min(1rem, 16px); font-size: 1.25rem; line-height: 1.75rem; overflow-wrap: anywhere; }
+  .cook-head { margin-top: 0.5rem; font-size: 1.125rem; line-height: 1.5rem; font-weight: var(--ff-bold); overflow-wrap: anywhere; }
+  .list > .item-form { display: block; padding: 0.75rem; background: var(--ff-sunken); }
+  /* A long name takes a second line before its button does. */
+  .fold > .section-head > h2 { flex: 1 1 7em; min-width: 0; }
+  /* What can be done with an Agenda Item, under it. */
+  .agenda-options { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; min-width: 0; padding: 0 0.375rem 0.75rem min(1rem, 16px); }
+  .agenda-options > .btn { max-width: 100%; }
+  .agenda-options > :is(.meta, .form-msg) { flex: 1 1 100%; }
+  .card > .agenda-options { padding: 0; }
+  /* The Family Meeting that is under way. What it is at is read across a table. */
+  .meeting-now { container-type: inline-size; }
+  .meeting-item { font-size: 1.625rem; line-height: 2.125rem; overflow-wrap: anywhere; }
+  .lines > li { font-size: 1.0625rem; line-height: 1.5rem; overflow-wrap: anywhere; }
+  /* In a card the lines begin where its heading does, and the form keeps its edge. */
+  .card .lines > .item-row > .item-text { padding-left: 0; }
+  .card .lines > .item-form { padding: 0.75rem 8px; }
+  /* The form of a Task, under the line that it comes of. */
+  .item-row > .action-form { flex: 1 1 100%; min-width: 0; padding: 0.25rem 4px 0.75rem min(1rem, 16px); }
+  .card .lines > .item-row > .action-form { padding-left: 0; }
+  .action-form .seg button { padding: 0 min(0.75rem, 12px); }
+  .action-link { display: flex; align-items: center; min-height: 2.75rem; min-width: 0; overflow-wrap: anywhere; color: var(--ff-accent); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+  .decision-mark { display: block; font-size: 0.8125rem; line-height: 1.125rem; color: var(--ff-accent); }
+  .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .agenda-stop { display: block; width: 100%; min-height: 3rem; padding: 0.5rem 0.375rem 0.5rem 1rem; text-align: left; overflow-wrap: anywhere; }
+  .agenda-stop[aria-current] { font-weight: var(--ff-medium); color: var(--ff-accent); }
+  .agenda-stop:focus-visible { outline-offset: -3px; }
+  .lead-bar { display: flex; flex-direction: column; gap: 0.375rem; padding: 0.625rem; border-radius: var(--ff-r); background: var(--ff-card); box-shadow: 0 0 0 1px var(--ff-line); }
+  /* Under the thumb of whoever leads. With large text, or a phone on its side, it would
+     leave no room for the page, and stays in its place. */
+  @media (min-height: 30rem) and (max-width: 1023.98px) {
+    @container (min-width: 15rem) {
+      .lead-bar { position: sticky; bottom: calc(5.25rem + env(safe-area-inset-bottom)); z-index: 2; }
+      .meeting-now :is(button, textarea) { scroll-margin-bottom: 14rem; }
+    }
+  }
+  /* A Project as columns. On a phone one fills the screen, with the edge of the
+     next one in sight. Its scroll takes the space beside the page along, so that
+     no card is cut off before the edge of the screen. */
+  .board {
+    display: flex; align-items: flex-start; gap: 0.75rem; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory;
+    margin: 0 -1rem; padding: 0.25rem 1rem 0.75rem; scroll-padding: 0 1rem;
+  }
+  .card.board-col { flex: 0 0 min(88%, 22rem); gap: 0.5rem; padding: 0.625rem min(0.625rem, 10px); background: var(--ff-sunken); scroll-snap-align: start; }
+  .board-col > .section-head { gap: 0 0.5rem; min-height: 0; }
+  .board-col h2 { min-width: 0; overflow-wrap: anywhere; }
+  .board-col > .cards { gap: 0.5rem; }
+  .card.board-card { position: relative; gap: 0; padding: 0.1875rem 0.375rem 0.1875rem 2px; }
+  /* Large text needs the width more than the space around it does. */
+  .board-move { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.5rem min(0.375rem, 6px) 0.5rem min(0.75rem, 12px); }
+  .board-move .btn { min-width: 2.75rem; max-width: 100%; padding-right: min(1.125rem, 18px); padding-left: min(1.125rem, 18px); overflow-wrap: anywhere; }
+  /* While one is dragged with a mouse: a line where it goes. */
+  .board-card[data-drop]::after, .board-col[data-drop="in"] > .meta::after { content: ""; position: absolute; right: 0; left: 0; height: 4px; border-radius: 2px; background: var(--ff-accent); }
+  .board-card[data-drop="before"]::after { top: calc(-0.25rem - 3px); }
+  .board-card[data-drop="after"]::after { bottom: calc(-0.25rem - 3px); }
+  .board-col[data-drop="in"] > .meta { position: relative; }
+  .board-col[data-drop="in"] > .meta::after { bottom: -0.25rem; }
+  .board-card[data-dragged] { opacity: 0.5; }
+  /* It scrolls along by a few pixels at a time, and would snap back from each. */
+  .board[data-dragging] { scroll-snap-type: none; }
+  @media (hover: hover) and (pointer: fine) {
+    /* A mouse that drags a card selects no text. */
+    .board-card[data-grab] { cursor: grab; user-select: none; }
+    .board[data-dragging], .board[data-dragging] * { cursor: grabbing; }
+  }
+  .subtask-fields { display: flex; flex-direction: column; gap: 0.5rem; }
+  .subtask-fields:empty { display: none; }
+  /* With large text the button goes under its line. */
+  .subtask-fields > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; }
+  .subtask-fields .input { flex: 1 1 8rem; width: auto; min-width: 0; margin-top: 0; }
+  .subtask-fields .btn-remove { margin-right: 0; }
 
   /* ---------- Text ---------- */
   .meta { font-size: 0.875rem; line-height: 1.25rem; color: var(--ff-ink-2); }
@@ -369,7 +637,66 @@
   /* The days of the week, as wide as each other however many share a line. */
   .day-chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(4.25rem, 1fr)); gap: 0.375rem; }
   .next-days { font-size: 0.875rem; line-height: 1.25rem; font-weight: 600; text-wrap: balance; }
+  .shared-with { display: flex; flex-direction: column; gap: 0.25rem; flex: 1 1 100%; min-width: 0; padding-left: 0.75rem; border-left: 3px solid var(--ff-hair); }
+  .shared-with > li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; }
   .visit-asked { display: grid; gap: 0.25rem; flex: 1 1 100%; min-width: 0; padding-left: 0.75rem; border-left: 3px solid var(--ff-hair); }
+  /* The file of a report: a page as wide as its column, or larger and then
+     scrolled within it. It looks the same in every look. */
+  .doc-file { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
+  .doc-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+  .doc-zoom { display: flex; gap: 0.5rem; margin-left: auto; }
+  .doc-zoom > .btn { min-width: 2.75rem; padding: 0; font-size: 1.25rem; line-height: 1; }
+  .doc-page { position: relative; max-height: 80vh; overflow: auto; border: 1px solid var(--ff-line); border-radius: var(--ff-r-sm); }
+  .doc-page > canvas { display: block; width: 100%; max-width: none; height: auto; }
+  .doc-page > .doc-whole { display: none; }
+  /* Only for a page that takes a while: most are drawn before it shows. */
+  .doc-wait { position: absolute; top: 0.75rem; left: 0.75rem; animation: doc-wait 0.4s step-end; }
+  @keyframes doc-wait { from { visibility: hidden; } }
+  .doc-page[data-zoom="1"] > canvas { width: 150%; }
+  .doc-page[data-zoom="2"] > canvas { width: 200%; }
+  .doc-page[data-zoom="3"] > canvas { width: 300%; }
+  /* The file beside the values that are typed from it. Without room for both,
+     one of them shows at a time, and the switch stays in reach. */
+  .file-beside { container-type: inline-size; display: flex; flex-direction: column; gap: var(--ff-gap); min-width: 0; }
+  .file-beside > .beside-switch { position: sticky; top: 0; z-index: 10; }
+  .seg.beside-switch > button { padding: 0 0.25rem; }
+  .file-beside[data-shows="values"] > .columns > .col:first-child, .file-beside[data-shows="file"] > .columns > .col:last-child { display: none; }
+  /* Not under the switch, nor its label. */
+  .file-beside :is(input, button) { scroll-margin: 7rem 0 5rem; }
+  .value-fields { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+  .value-fields > .field { flex: 1 1 7rem; }
+  .value-fields > [data-field="name"] { flex-basis: 100%; }
+  .value-fields > [data-field="range"] { flex-basis: 12rem; }
+  .value-reads { min-height: 2.5rem; }
+  .value-reads > .term { font-weight: var(--ff-bold); color: var(--ff-ink-term); }
+  .value-said { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 0.75rem; min-height: 2.75rem; }
+  .value-said > p { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+  .value-acts { display: flex; flex-wrap: wrap; }
+  /* Beside both buttons a small phone would break the name inside its words. */
+  .row-main:has(+ .value-acts) { flex-basis: 8rem; }
+  .value-earlier { flex: 1 1 100%; min-width: 0; }
+  .value-earlier > .list { margin-left: 0.75rem; padding-left: 0.75rem; border-left: 3px solid var(--ff-hair); }
+  /* The unit stays with its number where the line has room for both. */
+  .report-result { display: inline-block; max-width: 100%; font-weight: var(--ff-bold); }
+  .look-twice { padding-left: 0.75rem; border-left: 3px solid var(--ff-warn-ink); }
+  /* The lines that a Parent decides about, and their file: it stays in sight
+     above them as they scroll, or beside them where both have room. */
+  .proposed-values { container-type: inline-size; min-width: 0; background: inherit; }
+  .proposed-beside { display: grid; gap: 0.75rem var(--ff-gap); background: inherit; }
+  .proposed-lines { display: grid; gap: 0.75rem; min-width: 0; }
+  /* Large text leaves no room for the lines under it. */
+  @media (min-height: 700px) {
+    @container (min-width: 17rem) {
+      .proposed-beside > .doc-file { position: sticky; top: 0; z-index: 1; padding: 0.5rem 0; background: inherit; }
+      .proposed-beside .doc-page { max-height: 40vh; }
+    }
+  }
+  @media (pointer: coarse) {
+    .key-hint { display: none; }
+  }
+  @media (pointer: fine), (pointer: none) {
+    .btn.touch-only { display: none; }
+  }
   .row-title > .meta { font-size: inherit; line-height: inherit; font-weight: 400; }
   .subline { display: block; }
   .empty { display: flex; align-items: center; gap: 0.75rem; font-size: 0.875rem; line-height: 1.25rem; color: var(--ff-ink-2); }
@@ -426,6 +753,8 @@
   .btn-remove { flex: none; width: 2.75rem; margin: 0 -0.75rem 0 auto; padding: 0; font-size: 1.375rem; line-height: 1; }
   .btn-row { display: flex; flex-wrap: wrap; gap: 0.75rem; }
   .btn-row > .btn { flex: 1; }
+  /* A button goes to the next line before its words do. */
+  .btn-row.by-words > .btn { flex: 1 0 auto; max-width: 100%; }
 
   /* ---------- Forms ---------- */
   .form { display: flex; flex-direction: column; gap: 0.75rem; }
@@ -450,6 +779,8 @@
   .input[type="file"] { padding: 0.4375rem 0.5rem; }
   .input::file-selector-button { min-height: 1.875rem; margin-right: 0.625rem; padding: 0 0.75rem; border-radius: 999px; font-size: 0.875rem; }
   .select { -webkit-appearance: none; appearance: none; padding-right: 2.5rem; background: var(--ff-arrow) var(--ff-field); }
+  /* Of times: on a small phone with large text they need the room. */
+  .select.times { padding-right: min(2.5rem, 11vw); padding-left: min(0.875rem, 4vw); }
   /* A select in a row, beside its label. */
   .level-select { width: auto; min-height: 2.75rem; margin-top: 0; }
   /* As wide as its words: Safari makes a legend as wide as its fieldset. */
@@ -457,7 +788,8 @@
   .radios { display: flex; flex-wrap: wrap; gap: 1rem; }
   .radios label, .check { display: flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; }
   .radios label { font-weight: 600; }
-  .check { font-size: 0.875rem; line-height: 1.25rem; }
+  .check { font-size: 0.875rem; line-height: 1.25rem; overflow-wrap: anywhere; }
+  .check > input { flex: none; }
   .set-list { display: flex; flex-direction: column; gap: 0.5rem; }
   /* A Set takes one line on a phone, and two when large text needs the room. */
   .set-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.3125rem; max-width: 26rem; }
@@ -492,12 +824,15 @@
   }
   .seg button { flex: 1 0 auto; max-width: 100%; padding: 0 0.75rem; }
   .seg :is([aria-current="page"], [aria-pressed="true"]) { background: var(--ff-card); color: var(--ff-accent); box-shadow: var(--ff-shadow); }
-  /* Four pages: each as wide as its word needs, and two to a line where the
-     four have no room. */
-  .seg-four { container-type: inline-size; }
-  .seg-four > a { flex: 1 1 auto; padding: 0 0.375rem; }
+  /* Five pages: each as wide as its word needs, and three to a line, or two,
+     where they have no room. */
+  .seg-pages { container-type: inline-size; }
+  .seg-pages > a { flex: 1 1 auto; padding: 0 0.375rem; }
+  @container (max-width: 27rem) {
+    .seg-pages > a { flex-basis: 30%; }
+  }
   @container (max-width: 20rem) {
-    .seg-four > a { flex-basis: 40%; }
+    .seg-pages > a { flex-basis: 40%; }
   }
 
   /* ---------- Tablet and up ---------- */
@@ -513,6 +848,9 @@
     .shell { display: flex; gap: 1rem; max-width: var(--ff-shell-laptop); }
     .shell-page { flex: 1; }
     .shell-page > main { padding-bottom: 3rem; }
+    .tick-problem { bottom: 1rem; }
+    .add-bar { position: sticky; top: 1rem; z-index: 2; max-height: 60dvh; overflow-y: auto; }
+    .shopping-lists :is(button, input) { scroll-margin-top: 12rem; }
 
     /* The nav is a side rail, in view as the page scrolls. */
     .tabbar {
@@ -538,10 +876,24 @@
        end where they end: no block moves to the other one as it grows. Large
        text leaves no room for two, so they go one under the other again. */
     .page { width: 100%; max-width: var(--ff-read); margin: 0 auto; }
-    .page.page-columns { max-width: none; }
+    .page:is(.page-columns, .page-wide) { max-width: none; }
     .page-columns .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--ff-col-min)), 1fr)); align-items: start; gap: var(--ff-gap) var(--ff-col-gap); }
     .page-columns .col { display: flex; flex-direction: column; gap: var(--ff-gap); min-width: 0; }
     .page-columns .col:empty { display: none; }
+    /* The columns of a board share the page, and scroll once they do not fit. */
+    .board { margin: 0; padding-right: 0; padding-left: 0; scroll-padding: 0; scroll-snap-type: none; }
+    .card.board-col { flex: 1 0 17rem; max-width: 26rem; }
+    /* The file and its lines need the width of the page. */
+    .page-columns .columns:has(.proposed-values) { grid-template-columns: minmax(0, 1fr); }
+    /* Two columns of --ff-col-min and the gap between them. */
+    @container (min-width: 42rem) {
+      .proposed-beside { grid-template-columns: 1fr 1fr; align-items: start; }
+      .proposed-beside > .doc-file { position: sticky; top: 1rem; padding: 0; }
+      .proposed-beside .doc-page { max-height: 80vh; }
+      .file-beside > .beside-switch { display: none; }
+      .file-beside[data-shows] > .columns > .col:nth-child(n) { display: flex; }
+      .file-beside > .columns > .col:first-child { position: sticky; top: 1rem; }
+    }
     /* A little narrower still fits that line, and keeps two cards beside each
        other in the narrowest of these columns. */
     .obs-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr)); }
@@ -549,12 +901,39 @@
     .chart-plot { height: 15rem; }
     .chart-wait { min-height: 18rem; }
 
+    /* The week as seven columns, each as high as the fullest. Large text leaves
+       no room for them, and it is a list again. */
+    .week-moves { flex: none; margin-left: auto; }
+    @container week (min-width: 44rem) {
+      .week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+      .day { display: flex; flex-direction: column; align-items: stretch; gap: 0.5rem; padding: 0.625rem 0.5rem; }
+      .past-days { display: none; }
+      .folds-past .day-past { display: flex; }
+      .day-items { justify-content: flex-start; }
+      .day-items > .meta-minor { text-align: center; }
+      .day-items > .btn { align-self: stretch; }
+      .ev-title { -webkit-line-clamp: 6; }
+      .ev-who { display: block; }
+      .ev-dot { display: none; }
+    }
+    /* Slimmer days on a small laptop, so that most words stay whole. */
+    @container week (min-width: 44rem) and (max-width: 66rem) {
+      .week { gap: 0.375rem; }
+      .day { padding: 0.5rem 0.3125rem; }
+      .ev { padding: 0.375rem 0.25rem 0.375rem 0.375rem; border-left-width: 3px; }
+      .ev-title { font-size: 0.875rem; line-height: 1.125rem; }
+      .ev > .meta { font-size: 0.8125rem; line-height: 1.0625rem; }
+    }
+
     /* Home: what waits shares its row with the next workout when there is
        one, each as high as the other, and there is room. Everything else
        takes a row. The 40% keeps it to two columns on a wide screen. */
     .page.page-home { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(var(--ff-col-min), 40%)), 1fr)); column-gap: var(--ff-col-gap); max-width: none; }
     .page-home > * { grid-column: 1 / -1; }
     .page-home > .home-main:has(+ .home-side), .page-home > .home-main + .home-side { grid-column: auto; }
+    /* With both today's Events and a workout, those two share a row, under what waits. */
+    .page-home > .home-main:has(+ .home-side + .home-side) { grid-column: 1 / -1; }
+    .page-home > .home-side:has(+ .home-side), .page-home > .home-side + .home-side { grid-column: auto; }
     .page-home > .home-main > h2 { display: flex; align-items: center; min-height: 2.75rem; }
     .page-home > :is(.home-main, .home-side) > :is(.stat-row, .card) { flex: 1; }
     .home-side > .card > .btn { margin-top: auto; }
@@ -569,6 +948,49 @@
   @media (prefers-reduced-motion: reduce) {
     *, ::before, ::after { transition: none !important; }
   }
+  /* ---------- A doctor's summary ---------- */
+  .picks { display: flex; flex-direction: column; gap: 0.25rem; }
+  .picks > li > :not(.check) { margin-left: 1.875rem; }
+  .picks .check > span { min-width: 0; overflow-wrap: anywhere; }
+
+  /* The paper. Its sizes are in points of its own (--pt): of the printer on
+     paper, and as large as the text is set on the screen. Its words are in the
+     device's plain font, and its headings are no h2, which themes restyle. */
+  .paper {
+    --pt: calc(1rem / 12);
+    display: flex; flex-direction: column; gap: 1rem;
+    font: 400 calc(12 * var(--pt)) / 1.3 Arial, Helvetica, "Liberation Sans", sans-serif; letter-spacing: normal; color: var(--ff-paper-ink);
+  }
+  .sheet { container-type: inline-size; padding: 1rem; border: 1px solid var(--ff-paper-line); background: var(--ff-paper); overflow-wrap: anywhere; }
+  .sheet-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 1em; padding-bottom: 0.25em; border-bottom: 2px solid var(--ff-paper-ink); }
+  .sheet-name { font-size: calc(17 * var(--pt)); line-height: 1.2; font-weight: 700; }
+  .sheet-said { flex-basis: 100%; font-weight: 700; }
+  .sheet-section { display: flow-root; padding-top: 0.75em; }
+  .sheet-title { font-size: calc(14 * var(--pt)); line-height: 1.3; font-weight: 700; }
+  .sheet-birth { padding-top: 0.75em; }
+  .sheet-blank { display: inline-block; width: 14em; max-width: 100%; border-bottom: 1px solid var(--ff-paper-ink); }
+  .sheet-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+  .sheet-table :is(th, td) { padding: 0.125em 0.75em 0.125em 0; border-bottom: 1px solid var(--ff-paper-line); text-align: left; vertical-align: top; white-space: pre-line; }
+  .sheet-table th { border-bottom-color: var(--ff-paper-ink); font-weight: 700; }
+  .sheet-table th:first-child { width: 26%; }
+  .sheet-table th:last-child { width: 35%; }
+  .sheet-lines > li { padding: 0.125em 0; }
+  /* Too narrow for columns: each cell on a line of its own, with what it is. */
+  @media screen {
+    @container (max-width: 26rem) {
+      .sheet-table, .sheet-table tbody, .sheet-table tr, .sheet-table td { display: block; }
+      .sheet-table thead { display: none; }
+      .sheet-table tr { padding: 0.25em 0; border-bottom: 1px solid var(--ff-paper-line); }
+      .sheet-table td { padding: 0; border-bottom: 0; }
+      .sheet-table td[data-label]::before { content: attr(data-label) ": "; }
+    }
+  }
+  /* Beside the app, out of sight, to measure what fits a page. As wide as the
+     words are on A4, which leaves more room at the sides of US Letter. */
+  .paper-out { position: fixed; top: 0; left: 0; width: 0; height: 0; overflow: hidden; visibility: hidden; }
+  .paper-out > .paper { --pt: 1pt; display: block; width: 186mm; -webkit-text-size-adjust: none; text-size-adjust: none; }
+  .paper-out .sheet { padding: 0; border: 0; }
+
   /* The device draws its own page and its own arrow, in its own colors. */
   @media (forced-colors: active) {
     html { background-image: none !important; }
@@ -576,12 +998,41 @@
     .chart-band { fill: none !important; }
     .chart-grid, .chart-edge { stroke: inherit !important; }
     .chart-grid { opacity: 0.4; }
+    .cal-dot { forced-color-adjust: none; }
+    /* Without its calendar's color, an Event says the calendar's name. */
+    .ev > .ev-cal { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; white-space: normal; font-size: 0.875rem; }
   }
   /* Paper is the page. */
   @media print {
     html { background: none !important; }
     .tabbar, .skip-link { display: none; }
+    .week-moves, .week-today { display: none; }
+    .day, .ev { break-inside: avoid; }
+    .ev-title { display: block; }
+    /* What others share is theirs to print. */
+    .page.not-printed, .page .not-printed { display: none; }
     /* A printer leaves out backgrounds, and the sign on one with them. */
     .dose-mark > svg { background: none; color: inherit; }
+    .tick > .tick-mark { background: none; color: var(--ff-ink); }
+    /* All of the page of a report, and none of what moves it. */
+    .doc-tools, .beside-switch { display: none; }
+    .proposed-beside > .doc-file { position: static; }
+    .file-beside[data-shows] > .columns > .col:nth-child(n) { display: contents; }
+    .doc-file .doc-page { max-height: none; overflow: visible; }
+    /* As wide as the paper, however large it is on the screen. */
+    .doc-page[data-zoom] > .doc-whole { display: block; width: 100%; }
+    .doc-page > .doc-whole + canvas { display: none; }
+    /* Only the sheets, unless a sign-out is asking and hides the page. Without
+       a margin of its own, so that the browser adds no address and no title. */
+    .paper-out { position: static; width: auto; height: auto; overflow: visible; visibility: visible; }
+    .paper-out > .paper-measure, body:has([hidden] > .shell) > .paper-out, body:has(> .paper-out):not(:has([hidden] > .shell)) > :not(.paper-out) { display: none; }
+    body:has(> .paper-out) { display: block; min-height: 0; margin: 0; padding: 0 !important; background: none !important; }
+    .paper-out .sheet { page: sheet; break-inside: avoid; width: 186mm; margin: 0 auto; padding-top: 12mm; }
+    .paper-out > .paper { width: auto; }
+    .paper-none { padding: 20mm 12mm; color: var(--ff-paper-ink); }
+    .paper-out .sheet + .sheet { break-before: page; }
   }
+  /* Upright always: the pages are measured for that, and one that is wider than
+     high would spill onto a sheet without a name. */
+  @page sheet { size: portrait; margin: 0; }
 }

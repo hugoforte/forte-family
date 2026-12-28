@@ -1,4 +1,5 @@
-import type { Page } from "@playwright/test";
+import { setTimeout as wait } from "node:timers/promises";
+import { test, type Page } from "@playwright/test";
 import { testKey } from "../scripts/e2e/staging.mjs";
 
 // The AuthKit application the deployment under test signs in to: the one
@@ -9,14 +10,25 @@ export function workosClientId(): string {
   return id;
 }
 
+const AGAIN_MS = 10_000;
+const MOST_WAITS = 9;
+
+// WorkOS takes 10 sign-ins a minute for one address, and all jobs of all pull
+// requests sign in the same three. A refused one waits for its turn, and its test
+// gets that much more time.
 type Method = "GET" | "POST" | "PUT" | "DELETE";
 async function callWorkos(method: Method, path: string, body?: object): Promise<Response> {
   const apiKey = testKey(process.env.WORKOS_API_KEY);
-  return await fetch(`https://api.workos.com${path}`, {
-    method,
-    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-    body: body && JSON.stringify(body),
-  });
+  for (let waits = 0; ; waits++) {
+    const res = await fetch(`https://api.workos.com${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: body && JSON.stringify(body),
+    });
+    if (res.status !== 429 || waits === MOST_WAITS) return res;
+    test.info().setTimeout(test.info().timeout + AGAIN_MS);
+    await wait(AGAIN_MS);
+  }
 }
 
 // Asks WorkOS's staging environment. An error never holds WorkOS's own words,

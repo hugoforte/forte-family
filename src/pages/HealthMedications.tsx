@@ -11,16 +11,18 @@ import { Empty } from "../design/Empty";
 import { NoConnection, type Person } from "../design/healthUi";
 import { PagePart, useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
-import { schedulesAt, timingText } from "../lib/medications";
-import { formatDate, startOfDay } from "../lib/time";
+import { schedulesAt } from "../lib/medications";
+import { formatDate } from "../lib/time";
 import { DosesToday, type During } from "./DosesToday";
 import { HealthFormPage, Section } from "./HealthFormPage";
 import { ToProposals } from "./HealthVisits";
+import { TakeBackAsk } from "./TakeBackAsk";
 import { MedicationForm } from "./MedicationForm";
-import { MedicationText } from "./MedicationText";
+import { MedicationText, NextSchedule } from "./MedicationText";
 import { nameOf, WhoSees } from "./ObservationFields";
 import { lastSchedule, typedAgain, useOpenMedication, type Medication } from "./openMedication";
 import { RemindersArrive } from "./RemindersArrive";
+import { ShareLink } from "./ShareLink";
 
 // A Member's Medications: today's Doses first, then the list of what they
 // take, and what they stopped.
@@ -30,7 +32,7 @@ export function HealthMedications({ viewer }: { viewer: Doc<"members"> }) {
     <HealthFormPage
       title="Medications"
       what="The Medications"
-      lost="You no longer have Access to this Health. What you wrote about a Medication is not saved."
+      lost="What you wrote about a Medication is not saved."
       open={medication}
       form={(shown) => <MedicationForm viewer={viewer} {...shown} />}
       lists={({ person, people, notify, clear, during }) => (
@@ -100,7 +102,7 @@ function Lists({
               {news.map((ask) => (
                 <li key={ask.proposalId}>
                   <MedicationText medication={ask.then!} now={now} span={{ from: addedFrom(now) }} />
-                  {viewer.role === "parent" && <ToProposals />}
+                  {viewer.role === "parent" ? <ToProposals /> : <TakeBackAsk proposalId={ask.proposalId} name={ask.then!.name} onTakenBack={notify} />}
                 </li>
               ))}
             </ul>
@@ -149,7 +151,7 @@ function Lists({
 
 type RowProps = { viewer: Doc<"members">; person: Person; people: Person[]; now: number; notify: Notify; medication: Medication; ask: MedicationAsk | undefined };
 
-function TakenRow({ viewer, person, people, now, medication, ask, onOpen }: RowProps & { onOpen: (medication: Medication) => void }) {
+function TakenRow({ viewer, person, people, now, notify, medication, ask, onOpen }: RowProps & { onOpen: (medication: Medication) => void }) {
   const { name, remind } = medication;
   const { current, next } = schedulesAt(medication, now);
   const shown = current ?? next!;
@@ -158,18 +160,16 @@ function TakenRow({ viewer, person, people, now, medication, ask, onOpen }: RowP
   return (
     <li>
       <MedicationText medication={{ name, ...shown, remind }} now={now} span={shown} />
-      {canEdit && (
-        <button type="button" data-opens={medication._id} aria-label={`Edit ${name}`} onClick={() => onOpen(medication)} className="btn btn-quiet btn-accent">
-          Edit
-        </button>
-      )}
-      {next && (
-        <p className="note w-full">
-          From {startOfDay(next.from, 0) === startOfDay(now, -1) ? "tomorrow" : formatDate(next.from, now)}: {next.amount !== undefined && `${next.amount}, `}
-          {timingText(next, now, next).replace(/^(Every|As)/, (word) => word.toLowerCase())}
-        </p>
-      )}
-      <Asked viewer={viewer} person={person} people={people} now={now} medication={medication} ask={ask} />
+      <div className="flex flex-wrap gap-1">
+        {person.isMe && <ShareLink about={{ whose: person._id, what: "medication", of: medication._id }} name={name} />}
+        {canEdit && (
+          <button type="button" data-opens={medication._id} aria-label={`Edit ${name}`} onClick={() => onOpen(medication)} className="btn btn-quiet btn-accent">
+            Edit
+          </button>
+        )}
+      </div>
+      {next && <NextSchedule next={next} now={now} />}
+      <Asked viewer={viewer} person={person} people={people} now={now} notify={notify} medication={medication} ask={ask} />
     </li>
   );
 }
@@ -212,7 +212,7 @@ function StoppedRow({ viewer, person, people, now, notify, medication, ask, onAd
           </button>
         </div>
       )}
-      <Asked viewer={viewer} person={person} people={people} now={now} medication={medication} ask={ask} />
+      <Asked viewer={viewer} person={person} people={people} now={now} notify={notify} medication={medication} ask={ask} />
       {deleting && <NoConnection saving />}
       {error && <p role="alert" className="form-msg alert-msg w-full">{error}</p>}
     </li>
@@ -220,7 +220,7 @@ function StoppedRow({ viewer, person, people, now, notify, medication, ask, onAd
 }
 
 // What a Child asked for about it, which waits.
-function Asked({ viewer, person, people, now, medication, ask }: Omit<RowProps, "notify">) {
+function Asked({ viewer, person, people, now, notify, medication, ask }: RowProps) {
   if (!ask) return null;
   // The schedule that would come of it, were the answer yes now.
   const then = ask.then && changedAt(medication.schedules, ask.then, ask.starts!, now).at(-1);
@@ -229,7 +229,7 @@ function Asked({ viewer, person, people, now, medication, ask }: Omit<RowProps, 
     <div className="visit-asked">
       <p className="meta">{ask.ask === "stop" ? `${who} to stop it.` : ask.ask === "delete" ? `${who} to delete it.` : `${who} to change it to this:`}</p>
       {ask.then && <MedicationText medication={ask.then} now={now} span={then} isChoice />}
-      {viewer.role === "parent" && <ToProposals />}
+      {viewer.role === "parent" ? <ToProposals /> : <TakeBackAsk proposalId={ask.proposalId} name={medication.name} onTakenBack={notify} />}
     </div>
   );
 }

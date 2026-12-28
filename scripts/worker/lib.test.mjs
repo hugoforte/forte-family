@@ -20,8 +20,8 @@ function fakeFetch(answers) {
 }
 
 describe("pollMsFrom", () => {
-  test("asks every 10 seconds unless told otherwise", () => {
-    expect(pollMsFrom(undefined)).toBe(10_000);
+  test("asks once a minute unless told otherwise", () => {
+    expect(pollMsFrom(undefined)).toBe(60_000);
     expect(pollMsFrom("2.5")).toBe(2_500);
   });
 

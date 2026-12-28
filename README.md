@@ -24,7 +24,7 @@ ForteFamily is an open source, agent-first system for one Family: its calendar, 
 - [docs/guides/backup-and-restore.md](docs/guides/backup-and-restore.md): the nightly encrypted backup, the restore and the restore drill.
 - [docs/guides/outside-ai-clients.md](docs/guides/outside-ai-clients.md): how an outside AI client signs in as a Member's Agent, and how to set it up.
 - [docs/guides/worker.md](docs/guides/worker.md): the Worker that runs AI Work on a machine the Family controls, and how to set it up.
-- [docs/guides/connectors.md](docs/guides/connectors.md): how outside services bring Workouts in through Connectors, how to turn them on, and how to write one.
+- [docs/guides/connectors.md](docs/guides/connectors.md): how outside services bring Workouts and calendars in through Connectors, how to turn them on, and how to write one.
 - [docs/guides/training-import.md](docs/guides/training-import.md): the one-time import of a Member's training history from the planner ForteFamily replaces.
 - [prototype/](prototype/README.md): a clickable static mock-up of the whole app, built and planned, with a made-up Family, in four themes each Member picks from, published at https://hugoforte.github.io/forte-family/.
 - [AGENTS.md](AGENTS.md): how to work in this repository.

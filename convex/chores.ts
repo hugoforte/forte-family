@@ -10,8 +10,9 @@ import { choreFor, MAX_OPEN_CHORES, parseFields } from "./lib/chores";
 import { dropEarlierVersions } from "./lib/earlierVersions";
 import { notify, syncReminder } from "./lib/notify";
 import { balanceOf, changePoints } from "./lib/points";
-import { applyOrPropose, MAX_WAITING_PER_PROPOSER } from "./lib/proposals";
+import { applyOrPropose, MAX_WAITING_IN_ALL } from "./lib/proposals";
 import { minutesOfDay, nextDue, repeatsValidator } from "./lib/repeat";
+import { noteNext } from "./lib/taskChores";
 import { allMembers, MAX_MEMBERS } from "./members";
 import { choreStatusValidator } from "./schema";
 
@@ -181,9 +182,9 @@ async function parentChore(ctx: MutationCtx, choreId: Doc<"chores">["_id"]) {
 // Chore its Child forgot to mark done.
 const SERIES_KINDS = ["chore.edit", "chore.assign", "chore.delete"];
 // Every waiting Proposal in the Family, at most: each proposer has at most
-// MAX_WAITING_PER_PROPOSER, and a Family has at most MAX_MEMBERS Members and
+// MAX_WAITING_IN_ALL, and a Family has at most MAX_MEMBERS Members and
 // as many Agents, plus the Family Agent.
-const MAX_PENDING = (2 * MAX_MEMBERS + 1) * MAX_WAITING_PER_PROPOSER;
+const MAX_PENDING = (2 * MAX_MEMBERS + 1) * MAX_WAITING_IN_ALL;
 
 // A Proposal to change, reassign or delete a repeating Chore means the
 // series, so once one Chore is confirmed it applies to the next one instead.
@@ -238,6 +239,7 @@ export const confirm = mutation({
       });
       await syncReminder(ctx, nextId);
       await moveProposals(ctx, chore._id, nextId);
+      await noteNext(ctx, chore._id, nextId);
     }
     await recordActivity(ctx, "chore.confirmed", parent._id, child, {
       area: "choresAndRewards",

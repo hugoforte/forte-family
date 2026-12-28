@@ -1,8 +1,9 @@
-// When a repeating Chore is next due. Each due time is the Chore's own
-// time of day on the wall clock of the time zone it was set in, so a Chore
-// due at 18:00 stays due at 18:00 after the clocks change. A time the clocks
-// skip that night moves forward (02:30 becomes 03:30), and the next night is
-// back at 02:30.
+// Days and times on the wall clock of a time zone, and what repeats on them:
+// when a Chore is next due, and the steps of a day, a week, a month or a year.
+// Each due time of a Chore is its own time of day on the wall clock of the time
+// zone it was set in, so a Chore due at 18:00 stays due at 18:00 after the
+// clocks change. A time the clocks skip that night moves forward (02:30 becomes
+// 03:30), and the next night is back at 02:30.
 import { v, type Infer } from "convex/values";
 
 export const REPEATS = ["never", "daily", "weekly"] as const;
@@ -84,6 +85,26 @@ export function minutesOfDay(at: number, timeZone: string): number {
 // more for the next day, however long the clocks made this one.
 export function dayOf(at: number, timeZone: string): number {
   return Math.floor(wallAsUtc(at, timeZone) / DAY_MS);
+}
+
+// 0 on a Sunday, 6 on a Saturday. Day 0 was a Thursday.
+export const weekdayOf = (day: number): number => (day + 4) % 7;
+
+export const EVERY = ["day", "week", "month", "year"] as const;
+export type Every = (typeof EVERY)[number];
+
+// The calendar day so many steps after the first one, by its number. Of a month
+// without that day it is the last one, or undefined for who leaves such a month
+// out. Counted from the first day each time, so the 31st is back after February.
+export function stepFrom(first: number, every: Every, steps: number, missing: "last of the month"): number;
+export function stepFrom(first: number, every: Every, steps: number, missing: "leave out"): number | undefined;
+export function stepFrom(first: number, every: Every, steps: number, missing: "last of the month" | "leave out"): number | undefined {
+  if (every === "day" || every === "week") return first + steps * (every === "day" ? 1 : 7);
+  const date = new Date(first * DAY_MS);
+  const [year, month, day] = [date.getUTCFullYear(), date.getUTCMonth() + steps * (every === "month" ? 1 : 12), date.getUTCDate()];
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  if (day > lastDay && missing === "leave out") return undefined;
+  return Date.UTC(year, month, Math.min(day, lastDay)) / DAY_MS;
 }
 
 // The instant so many minutes past midnight on a calendar day, by the day's

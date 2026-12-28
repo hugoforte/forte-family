@@ -113,6 +113,15 @@ describe("sending a push", () => {
     expect((await t.query(internal.push.subscriptionsFor, { memberIds: [childId] })).map((d) => d.endpoint)).toEqual([device(1).endpoint]);
   });
 
+  it("is refused without a word to say", async () => {
+    pushOn();
+    const t = newTest();
+    const { asChild, childId } = await familyWithParentAndChild(t);
+    await asChild.mutation(api.push.subscribe, device(1));
+    await expect(t.action(internal.pushNode.send, { memberIds: [childId] })).rejects.toThrow("A push needs a message, or Tasks to tell of");
+    expect(sent.calls).toEqual([]);
+  });
+
   it("sends nothing while push is off", async () => {
     const t = newTest();
     const { asChild, childId } = await familyWithParentAndChild(t);

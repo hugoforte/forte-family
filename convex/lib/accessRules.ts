@@ -36,6 +36,7 @@ export type CallerKind = Infer<typeof callerKindValidator>;
 export const ALWAYS_PROPOSALS = [
   "delete",
   "assignChore",
+  "assignTaskToSomeoneElse",
   "changeReward",
   "addEventForSomeoneElse",
   "messageChildBeyondReminder",
@@ -46,7 +47,15 @@ export const ALWAYS_PROPOSALS = [
 // doOwn is a Member's own part in a record: marking their own Chore done,
 // spending their own Points on a Reward, logging, changing or deleting
 // their own Workout, starting, changing or stopping their own Program, or
-// adding or changing their own Observation, or marking their own Dose.
+// adding or changing their own Observation, marking their own Dose, adding an
+// Event for themselves alone, and changing or deleting that one, or adding a
+// Task for themselves or Anyone, changing or deleting that one, and ticking one
+// given to them or to Anyone, or adding an Item to the Shopping List, changing
+// that one or taking it off, and saying of any Item that they got it, or adding a
+// Recipe, and changing or deleting that one, or wishing for a Meal and taking
+// that back, or putting something on the agenda of the Family Meeting, and
+// changing that or taking it off, or leading a Family Meeting and writing in it, or
+// writing a Note, and changing or deleting that one.
 export type Change = "add" | "edit" | "doOwn" | (typeof ALWAYS_PROPOSALS)[number];
 export type Operation = "read" | Change;
 
@@ -55,8 +64,21 @@ export type Operation = "read" | Change;
 // Rewards that keeps a Child from setting their own Points; in Training, from
 // changing anyone's Workouts or Program but their own; in Health, from
 // deleting a record their Parents must see (ADR-0010), and from any change to
-// their Visits and Medications.
+// their Visits, Medications and Health Documents; in the Calendar, from
+// touching an Event that is not theirs alone (askAs in calendarRules.ts); in
+// Tasks, from giving one to someone else, and from changing or deleting one
+// that is not theirs (askAs in taskRules.ts); in Food, from changing an Item or
+// a Recipe that someone else added, or taking it away (askAs in shoppingRules.ts),
+// and from any change of the Meal Plan (askAsMeal in mealRules.ts);
+// in Meetings, from what others put on the agenda (mayDo in meetingRules.ts) and from a
+// Meeting that is over (mayChangeLine in familyMeetingRules.ts); in Notes, from any
+// change of a Note that is not theirs (mayWriteNote in noteRules.ts).
 export const CHILD_MAY_ONLY: Partial<Record<Area, readonly Change[]>> = {
+  calendar: ["doOwn"],
+  tasks: ["doOwn"],
+  food: ["doOwn"],
+  meetings: ["doOwn"],
+  notes: ["doOwn"],
   choresAndRewards: ["doOwn"],
   training: ["doOwn"],
   health: ["doOwn"],
@@ -68,6 +90,8 @@ export type DecideContext = { area: Area; child: boolean };
 
 export type Decision = "refuse" | "allow" | "propose";
 
+// For whoever takes back a Proposal just after its answer.
+export const PROPOSAL_ANSWERED = "A Parent has answered this by now.";
 export const PROPOSAL_STATUSES = ["pending", "approved", "declined"] as const;
 export const proposalStatusValidator = v.union(...PROPOSAL_STATUSES.map((s) => v.literal(s)));
 export const PROPOSAL_STATUS_NAMES: Record<(typeof PROPOSAL_STATUSES)[number], string> = {

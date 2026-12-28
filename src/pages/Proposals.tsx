@@ -1,14 +1,20 @@
-import { useState } from "react";
+import { Component, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { AREA_NAMES, PROPOSAL_STATUS_NAMES } from "../../convex/lib/accessRules";
+import { PageMessage } from "../design/changedSince";
 import { Empty } from "../design/Empty";
-import { userMessage } from "../lib/errors";
+import { useOutcome, withOutcome } from "../design/outcome";
+import { AgendaProposal } from "./AgendaProposal";
 import { HealthProposal } from "./HealthProposal";
+import { NoteProposal } from "./NoteProposal";
+import { RecipeProposal, writesRecipe } from "./RecipeProposal";
+import { TakeBackAsk } from "./TakeBackAsk";
 
 type Entry = FunctionReturnType<typeof api.proposals.mine>[number];
+const WAITING = "Waiting for a Parent";
 
 // Parents decide the Proposals waiting for them; every Member sees their own
 // and their Agent's.
@@ -17,58 +23,59 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
   const pending = useQuery(api.proposals.pending, isParent ? {} : "skip");
   const mine = useQuery(api.proposals.mine, {});
   const decide = useMutation(api.proposals.decide);
-  const [error, setError] = useState<string | null>(null);
-  const [deciding, setDeciding] = useState<Id<"proposals"> | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const { outcome, isBusy: isDeciding, run: press } = useOutcome();
+  const waiting = pending?.entries ?? [];
 
-  async function run(proposalId: Id<"proposals">, approve: boolean, recordSeen?: true) {
-    setError(null);
-    setDeciding(proposalId);
-    try {
-      await decide({ proposalId, approve, ...(recordSeen && { recordSeen }) });
-    } catch (err) {
-      setError(userMessage(err));
-    } finally {
-      setDeciding(null);
-    }
-  }
+  const run = (proposalId: Id<"proposals">, approve: boolean, recordSeen?: true) =>
+    press({ list: WAITING, at: waiting.findIndex((p) => p._id === proposalId) }, async () => {
+      const cameOut = await decide({ proposalId, approve, ...(recordSeen && { recordSeen }) });
+      return [approve ? "Approved." : "Declined.", cameOut].filter(Boolean).join(" ");
+    });
+  const cards = waiting.map((p) => (
+    <li key={p._id} className="card">
+      <ProposalText p={p} />
+      {writesRecipe(p.kind) && <RecipeProposal proposalId={p._id} />}
+      {p.area === "meetings" && <AgendaProposal proposalId={p._id} />}
+      {p.area === "notes" && <NoteProposal proposalId={p._id} />}
+      {p.area === "health" ? (
+        <OnlyDeclineOnError disabled={isDeciding} onDecline={() => void run(p._id, false)}>
+          <HealthProposal
+            proposalId={p._id}
+            kind={p.kind}
+            unit={viewer.weightUnit ?? "kg"}
+            disabled={isDeciding}
+            onApproveSeen={() => void run(p._id, true, true)}
+            onDecline={() => void run(p._id, false)}
+          />
+        </OnlyDeclineOnError>
+      ) : (
+        <div className="btn-row">
+          <button type="button" aria-disabled={isDeciding} onClick={() => void run(p._id, true)} className="btn btn-primary">
+            Approve
+          </button>
+          <button type="button" aria-disabled={isDeciding} onClick={() => void run(p._id, false)} className="btn btn-secondary">
+            Decline
+          </button>
+        </div>
+      )}
+    </li>
+  ));
 
   return (
     <section className={`page ${isParent ? "page-columns" : ""}`}>
       <div className="page-head">
         <h1>Proposals</h1>
       </div>
-      {error && <p role="alert" className="form-msg alert-msg">{error}</p>}
+      <PageMessage message={message} takesFocus />
       <div className="columns">
         {isParent && (
           <div className="col">
             <div className="section">
-              <h2>Waiting for a Parent</h2>
+              <h2>{WAITING}</h2>
               {pending?.entries.length === 0 && <Empty icon="proposals">Nothing is waiting.</Empty>}
-              <ul aria-label="Waiting for a Parent" className="cards">
-                {pending?.entries.map((p) => (
-                  <li key={p._id} className="card">
-                    <ProposalText p={p} />
-                    {p.area === "health" ? (
-                      <HealthProposal
-                        proposalId={p._id}
-                        kind={p.kind}
-                        unit={viewer.weightUnit ?? "kg"}
-                        disabled={deciding !== null}
-                        onApproveSeen={() => void run(p._id, true, true)}
-                        onDecline={() => void run(p._id, false)}
-                      />
-                    ) : (
-                      <div className="btn-row">
-                        <button type="button" disabled={deciding !== null} onClick={() => void run(p._id, true)} className="btn btn-primary">
-                          Approve
-                        </button>
-                        <button type="button" disabled={deciding !== null} onClick={() => void run(p._id, false)} className="btn btn-secondary">
-                          Decline
-                        </button>
-                      </div>
-                    )}
-                  </li>
-                ))}
+              <ul aria-label={WAITING} className="cards">
+                {withOutcome(WAITING, cards, outcome)}
               </ul>
               {pending?.more && <p className="meta">More are waiting: decide these, and the next ones show here.</p>}
             </div>
@@ -86,6 +93,9 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
                     {PROPOSAL_STATUS_NAMES[p.status]}
                     {p.decidedByName ? ` by ${p.decidedByName}` : ""}
                   </p>
+                  {p.area === "notes" && p.status === "pending" && <NoteProposal proposalId={p._id} isMine />}
+                  {/* Two alike are told apart by when they were asked. */}
+                  {!isParent && p.area === "health" && p.status === "pending" && <TakeBackAsk proposalId={p._id} name={`${p.summary}, ${new Date(p.at).toLocaleString()}`} isReport={p.kind === "document.add"} onTakenBack={setMessage} />}
                 </li>
               ))}
             </ul>
@@ -94,6 +104,35 @@ export function Proposals({ viewer }: { viewer: Doc<"members"> }) {
       </div>
     </section>
   );
+}
+
+// A record that the page cannot show takes no other Proposal down with it, and
+// nobody approves what they could not see.
+class OnlyDeclineOnError extends Component<{ disabled: boolean; onDecline: () => void; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: unknown) {
+    console.error("The record of a Proposal could not be shown:", error);
+  }
+
+  render() {
+    const { disabled, onDecline, children } = this.props;
+    if (!this.state.failed) return children;
+    return (
+      <>
+        <p role="alert" className="refusal">The record could not be shown. This can only be declined.</p>
+        <div className="btn-row">
+          <button type="button" aria-disabled={disabled} onClick={onDecline} className="btn btn-secondary">
+            Decline
+          </button>
+        </div>
+      </>
+    );
+  }
 }
 
 function ProposalText({ p }: { p: Entry }) {

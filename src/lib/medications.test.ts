@@ -19,7 +19,6 @@ import {
   weekdayName,
   whenOf,
   whoText,
-  zoneName,
   zonesToPick,
   type DueDose,
   type Mark,
@@ -102,7 +101,6 @@ describe("when a Medication is taken", () => {
     expect(zonesToPick([], NOW)).toEqual(["America/Detroit"]);
     // The same time in winter alone is not the same clock.
     expect(zonesToPick(["America/Panama", "Europe/Stockholm", "Europe/Paris"], NOW)).toEqual(["America/Panama", "Europe/Stockholm", "America/Detroit"]);
-    expect([zoneName("America/New_York"), zoneName("UTC"), zoneName("America/Argentina/Buenos_Aires")]).toEqual(["New York", "UTC", "Buenos Aires"]);
   });
 
   it("counts the days of the week from Sunday", () => {

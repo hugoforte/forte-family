@@ -4,30 +4,50 @@
 //
 // Convex logs the whole value when a validator refuses it (ADR-0012), so no
 // validator here ever gets a health value: a change takes its arguments
-// unchecked and lib/observations.ts, lib/visits.ts or lib/medications.ts parses
-// them, with refusals that never repeat what was sent; a read declares no
-// `returns`.
+// unchecked and lib/observations.ts, lib/visits.ts, lib/medications.ts,
+// lib/documents.ts, lib/reportValues.ts, lib/shares.ts or lib/healthAsks.ts parses them,
+// with refusals that never repeat what was sent; a read declares no `returns`.
 import { paginationOptsValidator } from "convex/server";
-import { v, type Validator } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { ConvexError, v, type Validator } from "convex/values";
+import { internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import { action, internalQuery, mutation, query, type ActionCtx } from "./_generated/server";
 import { getCaller } from "./lib/access";
+import {
+  addDocument as addOneDocument,
+  askedDocuments,
+  documentOf,
+  editDocument as editOneDocument,
+  fileOf,
+  listDocuments,
+  proposedDocument as proposedDocumentChange,
+  removeDocument as removeOneDocument,
+  takeBackDocument as takeBackOneDocument,
+  type AboutDocument,
+  type AddDocument,
+  type EditDocument,
+} from "./lib/documents";
 import { hasDoseReminders } from "./lib/doseReminders";
-import { healthPeople } from "./lib/healthAccess";
+import { healthPeople, NO_SUCH_RECORD } from "./lib/healthAccess";
+import { takeBackAsk as takeBackOneAsk, type TakeBackAsk } from "./lib/healthAsks";
 import {
   addMedication as addOneMedication,
   askedMedications,
+  correctDose as correctOneDose,
   dosesOf,
   editMedication as editOneMedication,
   listMedications,
   markDose as markOneDose,
   medicationOf,
   pastDosesOf,
+  proposedDose as proposedDoseChange,
   proposedMedication as proposedMedicationChange,
   removeMedication as removeOneMedication,
   stopMedication as stopOneMedication,
   takeBackDose as takeBackOneDose,
   type AboutMedication,
   type AddMedication,
+  type CorrectDose,
   type EditMedication,
   type MarkDose,
   type TakeBackDose,
@@ -45,6 +65,21 @@ import {
   type EditObservation,
   type RemoveObservation,
 } from "./lib/observations";
+import { memberValuesOf, proposedValuesOf, saveValues as saveAllValues, valuesOf, type SaveValues } from "./lib/reportValues";
+import type { AddShare } from "./lib/shareRules";
+import {
+  addShare as addOneShare,
+  leaveShare as leaveOneShare,
+  proposedShareOf,
+  sharedFileOf,
+  sharedObservationsOf,
+  sharedOf,
+  sharedWith,
+  sharesOf,
+  stopShare as stopOneShare,
+  toShareOf,
+  type AboutShare,
+} from "./lib/shares";
 import {
   addVisit as addOneVisit,
   askedVisits,
@@ -89,6 +124,13 @@ export const latest = query({
 export const proposed = query({
   args: { proposalId: v.string() },
   handler: async (ctx, { proposalId }) => await proposedChange(ctx, await getCaller(ctx), proposalId),
+});
+
+// Takes back what a Child asked for here, of any kind, that still waits.
+export const takeBackAsk = mutation({
+  args: unchecked<TakeBackAsk>(),
+  returns: v.object({ status: v.literal("takenBack") }),
+  handler: async (ctx, args: unknown) => await takeBackOneAsk(ctx, await getCaller(ctx), args),
 });
 
 // One Member's Observations, newest first, of one kind or of all.
@@ -180,6 +222,104 @@ export const removeVisit = mutation({
   handler: async (ctx, args: unknown) => await removeOneVisit(ctx, await getCaller(ctx), args),
 });
 
+// One Member's Health Documents, newest first, and the room for more.
+export const documents = query({
+  args: { memberId: v.string() },
+  handler: async (ctx, { memberId }) => await listDocuments(ctx, await getCaller(ctx), memberId),
+});
+
+// One Health Document as it is now, for the page that shows it.
+export const document = query({
+  args: { documentId: v.string() },
+  handler: async (ctx, { documentId }) => await documentOf(ctx, await getCaller(ctx), documentId),
+});
+
+// What a Child asked for about them that still waits for a Parent.
+export const documentsAsked = query({
+  args: { memberId: v.string() },
+  handler: async (ctx, { memberId }) => await askedDocuments(ctx, await getCaller(ctx), memberId),
+});
+
+// What a waiting Proposal about a Health Document is about.
+export const proposedDocument = query({
+  args: { proposalId: v.string() },
+  handler: async (ctx, { proposalId }) => await proposedDocumentChange(ctx, await getCaller(ctx), proposalId),
+});
+
+// The file of a Health Document, for whoever may open it at this moment. The
+// only way to one: it gives the bytes, never a link (ADR-0012). An action,
+// since Convex keeps the result of a mutation for a while, to answer the same
+// request sent again, and a query cannot read a file.
+export const file = action({
+  args: { documentId: v.string() },
+  handler: async (ctx, { documentId }): Promise<{ contentType: string; bytes: ArrayBuffer }> => await bytesOf(ctx, await ctx.runQuery(internal.health.whereFile, { documentId })),
+});
+
+async function bytesOf(ctx: ActionCtx, { storageId, contentType }: { storageId: Id<"_storage">; contentType: string }): Promise<{ contentType: string; bytes: ArrayBuffer }> {
+  const stored = await ctx.storage.get(storageId);
+  // Deleted in this very moment.
+  if (!stored) throw new ConvexError(NO_SUCH_RECORD);
+  return { contentType, bytes: await stored.arrayBuffer() };
+}
+
+// For `file` alone, which asks as its own caller.
+export const whereFile = internalQuery({
+  args: { documentId: v.string() },
+  handler: async (ctx, { documentId }) => await fileOf(ctx, await getCaller(ctx), documentId),
+});
+
+// Each of these waits as a Proposal when a Child asks for it. The file comes
+// with the rest, in one request of a signed-in Member.
+export const addDocument = mutation({
+  args: unchecked<AddDocument>(),
+  returns: outcome,
+  handler: async (ctx, args: unknown) => await addOneDocument(ctx, await getCaller(ctx), args),
+});
+
+export const editDocument = mutation({
+  args: unchecked<EditDocument>(),
+  returns: v.union(outcome, v.object({ status: v.literal("unchanged") })),
+  handler: async (ctx, args: unknown) => await editOneDocument(ctx, await getCaller(ctx), args),
+});
+
+export const removeDocument = mutation({
+  args: unchecked<AboutDocument>(),
+  returns: outcome,
+  handler: async (ctx, args: unknown) => await removeOneDocument(ctx, await getCaller(ctx), args),
+});
+
+// A Child's own that still waits for a Parent.
+export const takeBackDocument = mutation({
+  args: unchecked<AboutDocument>(),
+  returns: v.object({ status: v.literal("takenBack") }),
+  handler: async (ctx, args: unknown) => await takeBackOneDocument(ctx, await getCaller(ctx), args),
+});
+
+// The values that were typed in from the file of one Health Document.
+export const values = query({
+  args: { documentId: v.string() },
+  handler: async (ctx, { documentId }) => await valuesOf(ctx, await getCaller(ctx), documentId),
+});
+
+// One Member's values from every report, each with the one it is from.
+export const memberValues = query({
+  args: { memberId: v.string() },
+  handler: async (ctx, { memberId }) => await memberValuesOf(ctx, await getCaller(ctx), memberId),
+});
+
+// What a waiting Proposal about the values of a report is about.
+export const proposedValues = query({
+  args: { proposalId: v.string() },
+  handler: async (ctx, { proposalId }) => await proposedValuesOf(ctx, await getCaller(ctx), proposalId),
+});
+
+// All lines of one report at once. It waits as a Proposal when a Child asks.
+export const saveValues = mutation({
+  args: unchecked<SaveValues>(),
+  returns: v.union(outcome, v.object({ status: v.literal("unchanged") })),
+  handler: async (ctx, args: unknown) => await saveAllValues(ctx, await getCaller(ctx), args),
+});
+
 // Whether the caller themselves has Reminders of Doses, for the page that a
 // Reminder opens.
 export const hasReminders = query({
@@ -265,4 +405,89 @@ export const takeBackDose = mutation({
   args: unchecked<TakeBackDose>(),
   returns: v.object({ status: v.literal("takenBack") }),
   handler: async (ctx, args: unknown) => await takeBackOneDose(ctx, await getCaller(ctx), args),
+});
+
+// Corrects a mark that can no longer be taken back. The first one stays.
+export const correctDose = mutation({
+  args: unchecked<CorrectDose>(),
+  returns: v.union(outcome, v.object({ status: v.literal("unchanged") })),
+  handler: async (ctx, args: unknown) => await correctOneDose(ctx, await getCaller(ctx), args),
+});
+
+// What a waiting Proposal about the mark of a Dose is about.
+export const proposedDose = query({
+  args: { proposalId: v.string() },
+  handler: async (ctx, { proposalId }) => await proposedDoseChange(ctx, await getCaller(ctx), proposalId),
+});
+
+// --- Sharing (lib/shares.ts). None of the functions above opens anything
+// because it is shared.
+
+// What one Member shares, with whom and since when, and what a Child asked to.
+export const shares = query({
+  args: { memberId: v.string() },
+  handler: async (ctx, { memberId }) => await sharesOf(ctx, await getCaller(ctx), memberId),
+});
+
+// What sharing one kind or one record would show, and to whom it can be shown.
+// `of`: the kind of Observation, or the record's id.
+export const toShare = query({
+  args: { memberId: v.string(), what: v.string(), of: v.string() },
+  handler: async (ctx, args) => await toShareOf(ctx, await getCaller(ctx), args),
+});
+
+export const proposedShare = query({
+  args: { proposalId: v.string() },
+  handler: async (ctx, { proposalId }) => await proposedShareOf(ctx, await getCaller(ctx), proposalId),
+});
+
+export const addShare = mutation({
+  args: unchecked<AddShare>(),
+  returns: v.union(outcome, v.object({ status: v.literal("unchanged") })),
+  handler: async (ctx, args: unknown) => await addOneShare(ctx, await getCaller(ctx), args),
+});
+
+export const stopShare = mutation({
+  args: unchecked<AboutShare>(),
+  returns: v.object({ status: v.literal("stopped") }),
+  handler: async (ctx, args: unknown) => await stopOneShare(ctx, await getCaller(ctx), args),
+});
+
+// Takes what is shared with the caller off their own list, which ends it.
+export const leaveShare = mutation({
+  args: unchecked<AboutShare>(),
+  returns: v.object({ status: v.literal("left") }),
+  handler: async (ctx, args: unknown) => await leaveOneShare(ctx, await getCaller(ctx), args),
+});
+
+// All that others share with the caller. `asked`, here and below: any number, so
+// that the page asks a new question. To one it asked before, its Convex client
+// gives the answer it kept, for a moment after a lost connection too.
+export const sharedWithMe = query({
+  args: { asked: v.optional(v.number()) },
+  handler: async (ctx) => await sharedWith(ctx, await getCaller(ctx)),
+});
+
+// The one record of a share, for the Member it is shared with and nobody else.
+export const shared = query({
+  args: { shareId: v.string(), asked: v.optional(v.number()) },
+  handler: async (ctx, { shareId }) => await sharedOf(ctx, await getCaller(ctx), shareId),
+});
+
+// The values of a kind that is shared, newest first.
+export const sharedObservations = query({
+  args: { shareId: v.string(), paginationOpts: paginationOptsValidator },
+  handler: async (ctx, args) => await sharedObservationsOf(ctx, await getCaller(ctx), args),
+});
+
+// The file of a report that is shared, as `file` gives it to its Owner.
+export const sharedFile = action({
+  args: { shareId: v.string() },
+  handler: async (ctx, { shareId }): Promise<{ contentType: string; bytes: ArrayBuffer }> => await bytesOf(ctx, await ctx.runQuery(internal.health.whereSharedFile, { shareId })),
+});
+
+// For `sharedFile` alone, which asks as its own caller.
+export const whereSharedFile = internalQuery({
+  args: { shareId: v.string() },
+  handler: async (ctx, { shareId }) => await sharedFileOf(ctx, await getCaller(ctx), shareId),
 });

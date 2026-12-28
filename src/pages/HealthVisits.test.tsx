@@ -6,6 +6,7 @@ import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { toLocalInput } from "../lib/time";
+import { leftBehind } from "../test/leftBehind";
 
 type Visit = { _id: string; kind: string; with: string; at: number; note?: string; version: number };
 
@@ -165,11 +166,11 @@ afterEach(() => {
 describe("the page of Visits", () => {
   it("shows what is coming, then what was, newest first, with what came of it", () => {
     show();
-    expect(rows("Coming up")).toEqual(["Doctor, Dr. ChenTue, Jan 12, 9:30 AM · in 17 daysEdit"]);
+    expect(rows("Coming up")).toEqual(["Doctor, Dr. ChenTue, Jan 12, 9:30 AM · in 17 daysShareEdit"]);
     expect(rows("Earlier")).toEqual([
-      "Dentist, Dr. AlvarezSun, Dec 20, 3:30 PM · 6 days agoWhat came of it?",
-      "Family doctorMon, Nov 30, 9:30 AM · 26 days agoEditBlood pressure is fine.\nCome back in a year.",
-      "PhysioOct 2, 2025, 9:30 AMEdit",
+      "Dentist, Dr. AlvarezSun, Dec 20, 3:30 PM · 6 days agoShareWhat came of it?",
+      "Family doctorMon, Nov 30, 9:30 AM · 26 days agoShareEditBlood pressure is fine.\nCome back in a year.",
+      "PhysioOct 2, 2025, 9:30 AMShareEdit",
     ]);
   });
 
@@ -181,6 +182,7 @@ describe("the page of Visits", () => {
       ["Trends", "/health/trends", null],
       ["Visits", "/health/visits", "page"],
       ["Medications", "/health/medications", null],
+      ["Reports", "/health/reports", null],
     ]);
     expect(rows("Coming up for Theo")).toEqual(["Dentist, Dr. AlvarezToday, 3:00 PMEdit"]);
     fireEvent.click(bar.getByRole("link", { name: "Trends" }));
@@ -203,7 +205,7 @@ describe("the page of Visits", () => {
   it("stops asking what came of it after 30 days", () => {
     state.visits.dana = [visit("a", "doctor", "Dr. Chen", day(11, 26, 0, 0)), visit("b", "doctor", "Dr. Chen", day(11, 25, 23, 59))];
     show();
-    expect(rows("Earlier")).toEqual(["Doctor, Dr. ChenThu, Nov 26, 12:00 AM · 30 days agoWhat came of it?", "Doctor, Dr. ChenWed, Nov 25, 11:59 PMEdit"]);
+    expect(rows("Earlier")).toEqual(["Doctor, Dr. ChenThu, Nov 26, 12:00 AM · 30 days agoShareWhat came of it?", "Doctor, Dr. ChenWed, Nov 25, 11:59 PMShareEdit"]);
   });
 
   it("says so when there is none", () => {
@@ -225,7 +227,7 @@ describe("the page of Visits", () => {
   it("offers no form for a kind this app does not know yet", () => {
     state.visits.dana = [visit("x", "telehealth", "Dr. Chen", day(12, 28))];
     show();
-    expect(rows("Coming up")).toEqual(["Dr. ChenMon, Dec 28, 9:30 AM · in 2 days"]);
+    expect(rows("Coming up")).toEqual(["Dr. ChenMon, Dec 28, 9:30 AM · in 2 daysShare"]);
   });
 
   it("loads, is refused, and fails without taking the page along", () => {
@@ -603,7 +605,7 @@ describe("a note that is not saved", () => {
     await act(async () => fireEvent.click(button("Save")));
     act(() => void router.navigate("/chores"));
     act(() => void router.navigate("/health/visits"));
-    const kept = JSON.stringify([document.title, router.state.location, { ...localStorage }, { ...sessionStorage }, written.map((spy) => spy.mock.calls), logged.mock.calls]);
+    const kept = leftBehind(document.title, router.state.location, { ...localStorage }, { ...sessionStorage }, written.map((spy) => spy.mock.calls), logged.mock.calls);
     expect(kept).not.toMatch(/knee|Chen/);
   });
 });
@@ -621,15 +623,20 @@ describe("a Child's Visits", () => {
     await status("Sent to a Parent as a Proposal.");
   });
 
-  it("show what waits, and take one ask at a time", () => {
+  it("show what waits, take one ask at a time, and can take each back", async () => {
     state.asked.theo = [
       { proposalId: "p1", ask: "add", then: { kind: "doctor", with: "Dr. Chen", at: day(1, 5, 8, 0, 2027), note: "My knee" } },
       { proposalId: "p2", ask: "change", visitId: "t1", then: { kind: "dentist", with: "Dr. Alvarez", at: day(12, 26, 16, 0) } },
     ];
     show("/health/visits", theo);
     expect(heading("Waiting for a Parent")).toBeInTheDocument();
-    expect(rows("Asked for")).toEqual(["Doctor, Dr. ChenTue, Jan 5, 8:00 AM · in 10 daysMy knee"]);
-    expect(rows("Coming up")).toEqual(["Dentist, Dr. AlvarezToday, 3:00 PMYou asked a Parent to change it to this:Dentist, Dr. AlvarezToday, 4:00 PM"]);
+    expect(rows("Asked for")).toEqual(["Doctor, Dr. ChenTue, Jan 5, 8:00 AM · in 10 daysMy kneeTake it back"]);
+    expect(rows("Coming up")).toEqual(["Dentist, Dr. AlvarezToday, 3:00 PMShareYou asked a Parent to change it to this:Dentist, Dr. AlvarezToday, 4:00 PMTake it back"]);
+    fireEvent.click(button(/^Take it back: Doctor, Dr\. Chen, Tue, Jan 5/));
+    await status(confirmed.mock.lastCall![0].replace("Take this back", "Taken back").replace(/\?.*/, "."));
+    fireEvent.click(button(/^Take it back: Dentist, Dr\. Alvarez, Today, 3:00/));
+    await status("Taken back: Dentist, Dr. Alvarez, Today, 3:00 PM.");
+    expect(state.calls).toEqual(["p1", "p2"].map((proposalId) => ["health:takeBackAsk", { proposalId }]));
   });
 
   it("show a Parent what their Child asked for, with the way to decide", () => {
@@ -641,6 +648,7 @@ describe("a Child's Visits", () => {
     expect(heading("Theo asked to add")).toBeInTheDocument();
     expect(rows("Coming up for Theo")).toEqual(["Dentist, Dr. AlvarezToday, 3:00 PMEditTheo asked to delete it.Decide in Proposals"]);
     expect(screen.getAllByRole("link", { name: "Decide in Proposals" }).map((a) => a.getAttribute("href"))).toEqual(["/proposals", "/proposals"]);
+    expect(screen.queryByRole("button", { name: /^Take it back/ })).toBeNull();
     fireEvent.click(button(/^Edit Dentist/));
     expect(screen.getByText("Theo asked for a change to this Visit, which waits in Proposals. Saving yours ends it.")).toBeInTheDocument();
   });

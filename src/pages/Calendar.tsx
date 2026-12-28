@@ -1,0 +1,142 @@
+import { useMemo, useRef, type ReactNode } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { dayOf } from "../../convex/lib/repeat";
+import { CalendarDot, CalendarNotes, EventLink, firstNames, ForWhom, isFailure, unbroken, useWeek, type Week } from "../design/calendarUi";
+import { Empty } from "../design/Empty";
+import { NoConnection, useIsLost } from "../design/healthUi";
+import { Icon } from "../design/Icon";
+import { useNow } from "../design/notices";
+import { DayLabel, WeekHead } from "../design/weekUi";
+import { userMessage } from "../lib/errors";
+import { agoText, deviceTimeZone, toDateInput } from "../lib/time";
+import { choresOn, clock, gapOn, notesOn, ofDay, WEEK_DAYS, weekFrom, weekName, weekStart, type Gap } from "../lib/week";
+
+// The week: a list of days on a phone, seven columns where there is room. A day
+// says "Nothing" only when the app knows that there is nothing (gapOn).
+export function Calendar() {
+  const now = useNow();
+  const zone = deviceTimeZone();
+  const [params] = useSearchParams();
+  const today = dayOf(now, zone);
+  const first = weekFrom(params.get("week"), today);
+  const { week, chores } = useWeek(first);
+  const isLost = useIsLost();
+  // Until it is known that there is a calendar at all, no week is drawn.
+  const hasCalendar = useRef(false);
+  if (week && !(week instanceof Error)) hasCalendar.current = week.calendars.length > 0;
+
+  const page = (content: ReactNode) => (
+    <section className="page page-wide">
+      <div className="page-head">
+        <h1>Calendar</h1>
+      </div>
+      {content}
+    </section>
+  );
+  if (week instanceof Error) return page(<p role="alert" className="refusal">{isFailure(week) ? "The Calendar could not load. Try again in a moment." : userMessage(week)}</p>);
+  if (!hasCalendar.current) return page(week ? <Empty icon="calendar">No calendar is shown to you yet.</Empty> : <><NoConnection /><p className="meta">Loading…</p></>);
+
+  const isThisWeek = first === weekStart(today);
+  return page(
+    <>
+      <WeekHead page="/calendar" first={first} today={today} />
+      <NoConnection />
+      {week && <Notes week={week} first={first} now={now} choresFailed={isFailure(chores)} />}
+      <Days week={week} chores={chores} first={first} today={today} zone={zone} now={now} isLost={isLost} backTo={isThisWeek ? undefined : toDateInput(first)} />
+      {week && <Key week={week} now={now} hasChores={chores !== undefined && !(chores instanceof Error)} />}
+    </>,
+  );
+}
+
+function Notes({ week, first, now, choresFailed }: { week: Week; first: number; now: number; choresFailed: boolean }) {
+  const notes = [...notesOn({ week, first, now }), ...(choresFailed ? ["The Chores could not load, so they are missing here."] : [])];
+  if (notes.length === 0) return null;
+  return (
+    <CalendarNotes>
+      {notes.map((note) => (
+        <p key={note}>{note}</p>
+      ))}
+    </CalendarNotes>
+  );
+}
+
+const EMPTY: Record<Gap | "none", string> = { none: "Nothing", old: "Nothing when last read", unknown: "Not known" };
+
+type DaysProps = Pick<ReturnType<typeof useWeek>, "chores"> & { week: Week | undefined; first: number; today: number; zone: string; now: number; isLost: boolean; backTo?: string };
+function Days({ week, chores, first, today, zone, now, isLost, backTo }: DaysProps) {
+  const days = useMemo(() => {
+    const due = chores && !(chores instanceof Error) ? chores.chores : [];
+    return Array.from({ length: WEEK_DAYS }, (_, i) => first + i).map((day) => ({ day, events: week ? ofDay(week.events, day, zone) : [], chores: choresOn(due, day, zone, now) }));
+  }, [week, chores, first, zone, now]);
+  return (
+    <div className="week-box">
+      <ol aria-label={`The week, ${weekName(first, today)}`} className="week">
+        {days.map(({ day, events, chores: due }) => {
+          const isEmpty = events.length + due.length === 0;
+          // Loading, and not lost: what is not here yet is neither known nor unknown.
+          const isLoading = !isLost && (!week || !chores);
+          const gap = week ? gapOn({ week, day, now, isLost, choresFailed: !chores || isFailure(chores) }) : "unknown";
+          return (
+            <li key={day} aria-current={day === today ? "date" : undefined} className="day">
+              <DayLabel day={day} today={today} />
+              <div className="day-items">
+                {!isEmpty && (
+                  <ul className="day-list">
+                    {events.map((e) => (
+                      <li key={e._id}>
+                        <EventLink e={e} calendars={week!.calendars} day={day} zone={zone} week={backTo} />
+                      </li>
+                    ))}
+                    {due.map((c) => (
+                      <li key={c._id}>
+                        <Link to="/chores" className="ev ev-chore">
+                          <span dir="auto" className="ev-title">
+                            {c.title}
+                          </span>{" "}
+                          <span className="meta subline">
+                            <Icon name="chores" /> <span className="sr-only">Chore,</span>{" "}
+                            {unbroken(`Due ${clock(c.dueAt, zone)}`)}
+                            <ForWhom names={c.assigneeName ? firstNames([{ name: c.assigneeName }]) : ""} />
+                          </span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {isLoading
+                  ? <p className="meta-minor">Loading…</p>
+                  : isEmpty
+                    ? <p className="meta-minor">{EMPTY[gap ?? "none"]}</p>
+                    : gap === "unknown" && <p className="meta-minor">There may be more</p>}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
+// Which color is which calendar, and how old the oldest of them is.
+function Key({ week, now, hasChores }: { week: Week; now: number; hasChores: boolean }) {
+  const read = week.calendars.flatMap((c) => c.lastReadAt ?? []);
+  return (
+    <div className="week-key">
+      <ul aria-label="What is shown" className="cal-key">
+        {week.calendars.map((c) => (
+          <li key={c._id}>
+            <CalendarDot calendar={c} />
+            {c.name}
+          </li>
+        ))}
+        {hasChores && (
+          <li>
+            <Icon name="chores" />
+            Chores
+          </li>
+        )}
+      </ul>
+      {read.length > 0 && <p className="meta-minor">Read {agoText(Math.min(...read), now)}</p>}
+    </div>
+  );
+}

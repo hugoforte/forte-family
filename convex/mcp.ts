@@ -4,13 +4,13 @@
 import { ConvexError, v } from "convex/values";
 import { env, httpAction, internalQuery, type QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
-import { agentFor, levelFor } from "./lib/access";
-import { ACCESS_LEVEL_NAMES, AREA_NAMES, AREAS, PROPOSAL_STATUS_NAMES, type Area } from "./lib/accessRules";
+import { agentFor, levelFor, NO_ACCESS_YET, whoIsAgent } from "./lib/access";
+import { AREA_NAMES, AREAS, PROPOSAL_STATUS_NAMES, type Area } from "./lib/accessRules";
 import { AgentTokenError, AuthkitUnavailableError, authkitKeys, verifyAgentToken } from "./lib/agentToken";
-import { handleMcpMessage, type McpTool } from "./lib/mcp";
+import { calledTool, DATA, handleMcpMessage } from "./lib/mcp";
+import { allSeen } from "./lib/seen";
 import { allMembers } from "./members";
-import { choresAndRewardsTools } from "./mcpChores";
-import { trainingTools } from "./mcpTraining";
+import { callTool, TOOLS } from "./mcpDoor";
 import { roleValidator } from "./schema";
 
 const MAX_MESSAGE_BYTES = 64 * 1024;
@@ -23,16 +23,20 @@ const signIn = { workosUserId: v.string() };
 // The Agent, and the Areas it may at least see. A Member who left, or whose
 // sign-in was reset, has no Agent.
 async function agentWithAreas(ctx: QueryCtx, workosUserId: string) {
+  const agent = await agentOf(ctx, workosUserId);
+  const visible: Area[] = [];
+  for (const area of AREAS) if ((await levelFor(ctx, agent, area)) !== "off") visible.push(area);
+  return { agent, visible };
+}
+async function agentOf(ctx: QueryCtx, workosUserId: string) {
   const agent = await agentFor(ctx, workosUserId);
   if (!agent) throw new ConvexError("This sign-in is no longer a Member of this Family");
-  const levels = new Map<Area, Awaited<ReturnType<typeof levelFor>>>();
-  for (const area of AREAS) levels.set(area, await levelFor(ctx, agent, area));
-  return { agent, levels, visible: AREAS.filter((a) => levels.get(a) !== "off") };
+  return agent;
 }
 
 // An Agent with Off in every Area learns nothing about the Family.
 function requireSomeAccess(visible: Area[]) {
-  if (visible.length === 0) throw new ConvexError("A Parent has not given you Access to any Area yet");
+  if (visible.length === 0) throw new ConvexError(NO_ACCESS_YET);
 }
 
 export const isMember = internalQuery({
@@ -49,16 +53,7 @@ export const whoAmI = internalQuery({
     // By Area name: Off, See, Suggest or Act.
     access: v.record(v.string(), v.string()),
   }),
-  handler: async (ctx, { workosUserId }) => {
-    const { agent, levels } = await agentWithAreas(ctx, workosUserId);
-    const access: Record<string, string> = {};
-    for (const [area, level] of levels) access[AREA_NAMES[area]] = ACCESS_LEVEL_NAMES[level];
-    return {
-      actingFor: `${agent.member.name}'s Agent`,
-      member: { name: agent.member.name, role: agent.member.role },
-      access,
-    };
-  },
+  handler: async (ctx, { workosUserId }) => await whoIsAgent(ctx, await agentOf(ctx, workosUserId)),
 });
 
 export const members = internalQuery({
@@ -73,6 +68,7 @@ export const members = internalQuery({
 export const myProposals = internalQuery({
   args: signIn,
   returns: v.object({
+    about: v.optional(v.string()),
     proposals: v.array(
       v.object({
         summary: v.string(),
@@ -91,18 +87,19 @@ export const myProposals = internalQuery({
       .withIndex("by_proposer", (q) => q.eq("proposerKind", "agent").eq("proposerId", agent.member._id))
       .order("desc")
       .take(MAX_PROPOSALS);
-    return {
-      // Not those in an Area a Parent has since turned Off.
-      proposals: proposals
-        .filter((p) => visible.includes(p.area))
-        .map((p) => ({
-          summary: p.summary,
-          area: AREA_NAMES[p.area],
-          status: PROPOSAL_STATUS_NAMES[p.status],
-          decidedBy: p.decidedByName,
-          proposedAt: new Date(p._creationTime).toISOString(),
-        })),
-    };
+    // Not those in an Area a Parent has since turned Off.
+    const shown = proposals.filter((p) => visible.includes(p.area));
+    return allSeen({
+      // A summary names what somebody else typed too: "Tacos and not Stew".
+      ...(shown.length > 0 && { about: DATA }),
+      proposals: shown.map((p) => ({
+        summary: p.summary,
+        area: AREA_NAMES[p.area],
+        status: PROPOSAL_STATUS_NAMES[p.status],
+        decidedBy: p.decidedByName,
+        proposedAt: new Date(p._creationTime).toISOString(),
+      })),
+    });
   },
 });
 
@@ -146,6 +143,9 @@ const resourceUrl = () => `${publicOrigin()}/mcp`;
 // while the Resource Indicator moves to the app's domain.
 const acceptedAudiences = () => [...new Set([resourceUrl(), `${env.CONVEX_SITE_URL}/mcp`])];
 const metadataUrl = () => `${env.CONVEX_SITE_URL}/.well-known/oauth-protected-resource/mcp`;
+
+// What a Member gives an AI client, or null where none can sign in.
+export const addressForClients = (): string | null => (authkitDomain() === null ? null : resourceUrl());
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), {
@@ -191,15 +191,6 @@ export const endpoint = httpAction(async (ctx, request) => {
     }
     throw err;
   }
-  if (!(await ctx.runQuery(internal.mcp.isMember, { workosUserId }))) {
-    return json(
-      {
-        error:
-          "This sign-in is not linked to a Member of this Family. A Member signs in to the Family's app once, then tries again; anyone else asks a Parent",
-      },
-      403,
-    );
-  }
 
   const declared = Number(request.headers.get("Content-Length") ?? 0);
   if (declared > MAX_MESSAGE_BYTES) return json({ error: "Message too large" }, 413);
@@ -212,27 +203,19 @@ export const endpoint = httpAction(async (ctx, request) => {
     return json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Not JSON" } }, 400);
   }
 
-  const tools: McpTool[] = [
-    {
-      name: "who_am_i",
-      description: "Whose Agent you are, and your Access in every Area of the Family (Off, See, Suggest or Act).",
-      run: () => ctx.runQuery(internal.mcp.whoAmI, { workosUserId }),
-    },
-    {
-      name: "list_members",
-      description: "The Family's Members: their names and whether each is a Parent or a Child.",
-      run: () => ctx.runQuery(internal.mcp.members, { workosUserId }),
-    },
-    {
-      name: "my_proposals",
-      description:
-        "Your newest Proposals: changes you asked for that wait for a Parent, or that a Parent approved or declined.",
-      run: () => ctx.runQuery(internal.mcp.myProposals, { workosUserId }),
-    },
-    ...choresAndRewardsTools(ctx, workosUserId),
-    ...trainingTools(ctx, workosUserId),
-  ];
-  const reply = await handleMcpMessage(message, tools);
+  // One question for both, so that a call which is refused then asks for nothing else.
+  const tool = calledTool(message, TOOLS);
+  const first = tool ? await ctx.runQuery(internal.mcpDoor.look, { workosUserId, area: tool.area }) : null;
+  if (tool ? first === null : !(await ctx.runQuery(internal.mcp.isMember, { workosUserId }))) {
+    return json(
+      {
+        error:
+          "This sign-in is not linked to a Member of this Family. A Member signs in to the Family's app once, then tries again; anyone else asks a Parent",
+      },
+      403,
+    );
+  }
+  const reply = await handleMcpMessage(message, TOOLS, async (args) => await callTool(ctx, workosUserId, first, tool!, args));
   return reply.body === undefined
     ? new Response(null, { status: reply.status, headers: { "Cache-Control": "no-store" } })
     : json(reply.body, reply.status);

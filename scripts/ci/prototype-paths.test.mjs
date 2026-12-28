@@ -31,12 +31,15 @@ describe("the configuration that relies on it", () => {
     expect(JSON.parse(read("vercel.json")).ignoreCommand).toBe("node scripts/ci/vercel-ignore-build.mjs");
   });
 
-  it("skips the end-to-end workflow for exactly the paths Vercel skips, on pull requests and pushes alike", () => {
-    const workflow = read(".github/workflows/preview-playwright.yml");
+  it.each([
+    ["preview-playwright.yml", 2],
+    ["twin.yml", 1],
+  ])("skips the end-to-end workflow %s for exactly the paths Vercel skips, at each of its %i events", (name, events) => {
+    const workflow = read(`.github/workflows/${name}`);
     const blocks = [...workflow.matchAll(/paths-ignore:\n((?:\s+- .+\n)+)/g)].map((m) =>
       [...m[1].matchAll(/- "?([^"\n]+)"?/g)].map((x) => x[1]),
     );
-    expect(blocks).toHaveLength(2);
+    expect(blocks).toHaveLength(events);
     for (const paths of blocks) expect(paths).toEqual(PROTOTYPE_PATHS);
   });
 

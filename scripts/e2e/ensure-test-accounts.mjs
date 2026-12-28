@@ -45,7 +45,7 @@ for (const { name, email } of accounts) {
       console.log(`Created ${email}`);
       continue;
     } catch (err) {
-      // Both e2e jobs run this at once; the other may have just created it.
+      // All e2e jobs run this at once; another may have just created it.
       existing = await findUser(email);
       if (!existing) throw err;
     }

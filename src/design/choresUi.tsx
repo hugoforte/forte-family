@@ -6,6 +6,7 @@ import { REPEATS_NAMES } from "../../convex/lib/repeat";
 import { formatWhen } from "../lib/time";
 import { Empty } from "./Empty";
 import { Icon } from "./Icon";
+import { withOutcome, type Outcome, type Place } from "./outcome";
 
 // What the Chores and Rewards pages, and Home, share.
 
@@ -41,32 +42,39 @@ export function ChoresNav() {
   );
 }
 
-// A titled list of cards, one per item, saying so when it is empty.
+// A titled list of cards, one per item, saying so when it is empty. `outcome` is what came
+// of the last press on one of them.
 export function Group<T extends { _id: string }>({
   title,
   empty,
   items,
+  outcome,
   children,
 }: {
   title: string;
   empty: string;
   items: T[];
-  children: (item: T) => ReactNode;
+  outcome: Outcome | null;
+  children: (item: T, place: Place) => ReactNode;
 }) {
+  const cards = items.map((item, at) => (
+    <li key={item._id} className="card">
+      {children(item, { list: title, at })}
+    </li>
+  ));
   return (
     <div className="section">
       <h2>{title}</h2>
       {items.length === 0 && <Empty icon="chores">{empty}</Empty>}
       <ul aria-label={title} className="cards">
-        {items.map((item) => (
-          <li key={item._id} className="card">
-            {children(item)}
-          </li>
-        ))}
+        {withOutcome(title, cards, outcome)}
       </ul>
     </div>
   );
 }
+
+// What the page says of a change: that it waits for a Parent, or that it is done.
+export const saidOf = ({ status }: { status: string }, done: string): string => (status === "proposed" ? "Sent to a Parent as a Proposal." : done);
 
 export function YourPoints({ points }: { points: number }) {
   return (

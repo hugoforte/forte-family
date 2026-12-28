@@ -6,6 +6,7 @@ import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { toLocalInput } from "../lib/time";
+import { leftBehind } from "../test/leftBehind";
 
 // Each answer: undefined while it loads, an Error when it fails.
 const state = vi.hoisted(() => ({
@@ -45,6 +46,8 @@ vi.mock("convex/react", () => ({
     // HealthVisits.test.tsx has the Visits on this page.
     if (name === "health:visitsSince") return { visits: [], more: false };
     if (name === "health:visitsAsked") return [];
+    // HealthSharing.test.tsx has what is shared.
+    if (name === "health:sharedWithMe") return [];
     if (name === "health:doses") return { scheduled: [], asNeeded: [], mayMark: true };
     throw new Error(`Unexpected query ${name}`);
   },
@@ -91,6 +94,7 @@ function show(viewer: Doc<"members">, at: string | { pathname: string; state: un
       { path: "/health", element: <Health viewer={viewer} /> },
       { path: "/health/add", element: <HealthAdd viewer={viewer} /> },
       { path: "/health/trends", element: null },
+      { path: "/health/summary", element: null },
       { path: "/chores", element: null },
     ],
     { initialEntries: [at] },
@@ -169,9 +173,9 @@ describe("Health", () => {
   });
 
   it.each([
-    ["a Parent of their own", dana, null, "Only you see your Health. The other Parent does not, nor does a Child or an Agent."],
-    ["a Parent of a Child's", dana, "Wren", "Wren and the Parents see Wren's Health. No other Child does, and no Agent."],
-    ["a Child", theo, null, "You and your Parents see your Health. No other Child does, and no Agent."],
+    ["a Parent of their own", dana, null, "Only you see your Health, unless you share a part of it. The other Parent does not, nor does a Child or an Agent."],
+    ["a Parent of a Child's", dana, "Wren", "Wren and the Parents see Wren's Health. No other Child does, unless Wren shares a part of it, and no Agent."],
+    ["a Child", theo, null, "You and your Parents see your Health. No other Child does, unless you share a part of it, and no Agent."],
   ])("tells %s who sees it, and that whoever runs the app can read everything", (_, viewer, pick, who) => {
     if (viewer === theo) state.people = [{ ...FAMILY[1], isMe: true }];
     show(viewer);
@@ -187,6 +191,13 @@ describe("Health", () => {
     expect(screen.getByText("Nothing added yet.")).toBeInTheDocument();
     expect(screen.getByText("What you add is listed here, to look at again, change or delete.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Add an Observation" })).toHaveAttribute("href", "/health/add");
+  });
+
+  it("leads to the summary of the Member that it shows", () => {
+    const router = show(dana);
+    fireEvent.click(button("Theo"));
+    fireEvent.click(screen.getByRole("link", { name: "Doctor's summary" }));
+    expect(router.state.location).toMatchObject({ pathname: "/health/summary", search: "", state: { whose: "theo" } });
   });
 
   it("says that it loads, each part on its own", () => {
@@ -517,7 +528,7 @@ describe("adding an Observation", () => {
     fireEvent.click(button("Theo"));
     fireEvent.click(screen.getByRole("link", { name: "Add an Observation" }));
     expect(screen.getByLabelText("Whose")).toHaveValue("theo");
-    expect(screen.getByText("Theo and the Parents see Theo's Health. No other Child does, and no Agent.")).toBeInTheDocument();
+    expect(screen.getByText("Theo and the Parents see Theo's Health. No other Child does, unless Theo shares a part of it, and no Agent.")).toBeInTheDocument();
     type("Weight in kg", "41.5");
     fireEvent.click(button("Add"));
     expect(await screen.findByText("Weight added for Theo.")).toBeInTheDocument();
@@ -593,7 +604,7 @@ it("leaves no value where the browser keeps one", async () => {
   const title = document.title;
   const kept: string[] = [];
   const router = show(dana, "/health/add");
-  router.subscribe(({ location }) => kept.push(JSON.stringify(location)));
+  router.subscribe(({ location }) => kept.push(leftBehind(location)));
   type("Weight in kg", "87.654");
   fireEvent.click(button("Add"));
   await screen.findByText("Weight added.");

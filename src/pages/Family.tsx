@@ -1,14 +1,36 @@
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation, useQueries, type RequestForQueries } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
+import { NamesLost, useMembers } from "../design/familyNames";
 import { userMessage } from "../lib/errors";
 import { offersSignInSetup, signInSetupProblem, signInSetupProgress } from "../lib/signInSetup";
+import { inWords } from "../lib/tasks";
 import { WorkerCheck } from "./WorkerCheck";
 
+type ThatGo = FunctionReturnType<typeof api.tasks.thatGo>;
+
+// What a Parent is asked before a Member goes. Only of a Child it says how many
+// Private Tasks, Projects and templates go too: a Parent's are nobody's to count
+// (ADR-0014).
+function removeQuestion(name: string, thatGo: ThatGo | Error | undefined): string {
+  const question = `Remove ${name} from the Family?`;
+  if (thatGo === undefined || thatGo instanceof Error || thatGo.privateTasks === null) return `${question} If they have Private Tasks, Projects, templates or Notes, those are deleted too.`;
+  const counts = ([["Task", thatGo.privateTasks], ["Project", thatGo.privateProjects ?? 0], ["template", thatGo.privateTemplates ?? 0]] as const).filter(([, count]) => count > 0);
+  const notes = "If they have Private Notes, those are deleted too.";
+  if (counts.length === 0) return `${question} ${notes}`;
+  const what = inWords(counts.map(([one, count]) => `${count} Private ${one}${count === 1 ? "" : "s"}`));
+  return `${question} Deleted too: ${what}. ${notes} What they shared stays.`;
+}
+
 export function Family({ viewer }: { viewer: Doc<"members"> }) {
-  const members = useQuery(api.members.list, {});
+  const { members, isLost } = useMembers();
+  const children = (viewer.role === "parent" ? (members ?? []) : []).filter((m) => m.role === "child").map((m) => m._id);
+  // Not useQuery, which throws where this Parent has no Access to Tasks.
+  const ofChildren = useMemo((): RequestForQueries => Object.fromEntries(children.map((memberId) => [memberId, { query: api.tasks.thatGo, args: { memberId } }])), [children.join()]);
+  const thatGo = useQueries(ofChildren) as Record<string, ThatGo | Error | undefined>;
   const remove = useMutation(api.members.remove);
   const resetSignIn = useMutation(api.members.resetSignIn);
   const setUpSignIn = useMutation(api.signInSetup.start);
@@ -36,7 +58,7 @@ export function Family({ viewer }: { viewer: Doc<"members"> }) {
       {actionError && <p role="alert" className="form-msg alert-msg">{actionError}</p>}
       <div className="columns">
         <div className="col">
-          <ul aria-label="Members" className="list">
+          {isLost ? <NamesLost what="The Members" /> : <ul aria-label="Members" className="list">
             {members?.map((m) => (
               <li key={m._id} className="member-row">
                 <div className="row-main">
@@ -75,7 +97,7 @@ export function Family({ viewer }: { viewer: Doc<"members"> }) {
                     )}
                     <button
                       type="button"
-                      onClick={() => void confirmAndRun(`Remove ${m.name} from the Family?`, () => remove({ memberId: m._id }))}
+                      onClick={() => void confirmAndRun(removeQuestion(m.name, thatGo[m._id]), () => remove({ memberId: m._id }))}
                       className="btn btn-danger"
                     >
                       Remove
@@ -91,7 +113,7 @@ export function Family({ viewer }: { viewer: Doc<"members"> }) {
                 )}
               </li>
             ))}
-          </ul>
+          </ul>}
           {isParent && (
             <Link to="/access" className="link-row">
               <span>Access: what Members and Agents may do</span>
@@ -114,7 +136,7 @@ export function Family({ viewer }: { viewer: Doc<"members"> }) {
 
 // How adding a Member went, and then how setting up their sign-in goes.
 function Added({ name, memberId }: { name: string; memberId: Id<"members"> }) {
-  const member = useQuery(api.members.list, {})?.find((m) => m._id === memberId);
+  const member = useMembers().members?.find((m) => m._id === memberId);
   const problem = member ? signInSetupProblem(member) : null;
   if (problem) return <p role="alert" className="form-msg alert-msg">{problem}</p>;
   const status = member?.signInSetup?.status;

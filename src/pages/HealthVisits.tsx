@@ -6,6 +6,7 @@ import type { Doc } from "../../convex/_generated/dataModel";
 import { VISIT_KINDS, visitTitle } from "../../convex/lib/visitRules";
 import type { Ask } from "../../convex/lib/visits";
 import { Empty } from "../design/Empty";
+import type { Notify } from "../design/changedSince";
 import type { Person } from "../design/healthUi";
 import { useNow } from "../design/notices";
 import { dayText, startOfDay } from "../lib/time";
@@ -13,6 +14,8 @@ import { asksWhatCame, ASKS_FOR_DAYS, isOver } from "../lib/visits";
 import { HealthFormPage, Section } from "./HealthFormPage";
 import { nameOf, WhoSees } from "./ObservationFields";
 import { useOpenVisit, type Visit } from "./openVisit";
+import { ShareLink } from "./ShareLink";
+import { TakeBackAsk } from "./TakeBackAsk";
 import { VisitForm } from "./VisitForm";
 import { VisitNote, VisitText } from "./VisitText";
 
@@ -26,14 +29,15 @@ export function HealthVisits({ viewer }: { viewer: Doc<"members"> }) {
     <HealthFormPage
       title="Visits"
       what="The Visits"
-      lost="You no longer have Access to this Health. What you wrote about a Visit is not saved."
+      lost="What you wrote about a Visit is not saved."
       open={visit}
       form={(shown) => <VisitForm viewer={viewer} {...shown} />}
-      lists={({ person, people, clear }) => (
+      lists={({ person, people, notify, clear }) => (
         <Lists
           viewer={viewer}
           person={person}
           people={people}
+          notify={notify}
           onOpen={(opened, toNote) => {
             clear();
             visit.open(person._id, opened, { toNote });
@@ -44,7 +48,7 @@ export function HealthVisits({ viewer }: { viewer: Doc<"members"> }) {
   );
 }
 
-function Lists({ viewer, person, people, onOpen }: { viewer: Doc<"members">; person: Person; people: Person[]; onOpen: (visit: Visit | null, toNote?: boolean) => void }) {
+function Lists({ viewer, person, people, notify, onOpen }: { viewer: Doc<"members">; person: Person; people: Person[]; notify: Notify; onOpen: (visit: Visit | null, toNote?: boolean) => void }) {
   const now = useNow();
   // Where the two reads meet: before it by the page, from it on all at once. It
   // stays as it was when the page opened, so that no list loads anew at midnight.
@@ -59,7 +63,7 @@ function Lists({ viewer, person, people, onOpen }: { viewer: Doc<"members">; per
   const had = [...since.visits.filter((visit) => isOver(visit, now)).reverse(), ...before.results];
   const news = asked.filter((ask) => ask.ask === "add");
   const row = (visit: Visit) => (
-    <VisitRow key={visit._id} viewer={viewer} person={person} people={people} visit={visit} ask={asked.find((ask) => ask.visitId === visit._id)} now={now} onOpen={onOpen} />
+    <VisitRow key={visit._id} viewer={viewer} person={person} people={people} visit={visit} ask={asked.find((ask) => ask.visitId === visit._id)} now={now} notify={notify} onOpen={onOpen} />
   );
   return (
     <div className="columns">
@@ -70,7 +74,7 @@ function Lists({ viewer, person, people, onOpen }: { viewer: Doc<"members">; per
               {news.map((ask) => (
                 <li key={ask.proposalId}>
                   <VisitText visit={ask.then!} now={now} />
-                  {viewer.role === "parent" && <ToProposals />}
+                  {viewer.role === "parent" ? <ToProposals /> : <TakeBackAsk proposalId={ask.proposalId} name={nameIn(ask.then!, now)} onTakenBack={notify} />}
                 </li>
               ))}
             </ul>
@@ -111,6 +115,8 @@ function Lists({ viewer, person, people, onOpen }: { viewer: Doc<"members">; per
   );
 }
 
+const nameIn = (visit: Pick<Visit, "kind" | "with" | "at">, now: number) => `${visitTitle(visit)}, ${dayText(visit.at, now)}`;
+
 export const ToProposals = () => (
   <Link to="/proposals" className="text-link">
     Decide in Proposals
@@ -124,6 +130,7 @@ function VisitRow({
   visit,
   ask,
   now,
+  notify,
   onOpen,
 }: {
   viewer: Doc<"members">;
@@ -132,6 +139,7 @@ function VisitRow({
   visit: Visit;
   ask: Ask | undefined;
   now: number;
+  notify: Notify;
   onOpen: (visit: Visit, toNote?: boolean) => void;
 }) {
   const isChild = viewer.role === "child";
@@ -145,23 +153,26 @@ function VisitRow({
         <p className="row-title">{visitTitle(visit)}</p>
         <p className="meta">{dayText(visit.at, now)}</p>
       </div>
-      {canEdit && (
-        <button
-          type="button"
-          data-opens={visit._id}
-          aria-label={`${asks ? "What came of it?" : "Edit"} ${visitTitle(visit)}, ${dayText(visit.at, now)}`}
-          onClick={() => onOpen(visit, asks)}
-          className="btn btn-quiet btn-accent"
-        >
-          {asks ? "What came of it?" : "Edit"}
-        </button>
-      )}
+      <div className="flex flex-wrap gap-1">
+        {person.isMe && <ShareLink about={{ whose: person._id, what: "visit", of: visit._id }} name={nameIn(visit, now)} />}
+        {canEdit && (
+          <button
+            type="button"
+            data-opens={visit._id}
+            aria-label={`${asks ? "What came of it?" : "Edit"} ${nameIn(visit, now)}`}
+            onClick={() => onOpen(visit, asks)}
+            className="btn btn-quiet btn-accent"
+          >
+            {asks ? "What came of it?" : "Edit"}
+          </button>
+        )}
+      </div>
       <VisitNote note={visit.note} />
       {ask && (
         <div className="visit-asked">
           <p className="meta">{ask.ask === "delete" ? `${who} to delete it.` : `${who} to change it to this:`}</p>
           {ask.then && <VisitText visit={ask.then} now={now} />}
-          {!isChild && <ToProposals />}
+          {isChild ? <TakeBackAsk proposalId={ask.proposalId} name={nameIn(visit, now)} onTakenBack={notify} /> : <ToProposals />}
         </div>
       )}
     </li>

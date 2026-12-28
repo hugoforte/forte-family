@@ -6,7 +6,7 @@
 //   FORTE_FAMILY_URL  the deployment's HTTP actions URL, https://<deployment>.convex.site
 //   WORKER_TOKEN      the Worker's key; the deployment keeps only its SHA-256
 //   AI_BASE_URL, AI_MODEL, AI_API_KEY (and per-kind overrides, see lib.mjs)
-//   POLL_SECONDS      how often to ask when nothing waits (default 10)
+//   POLL_SECONDS      how often to ask when nothing waits (default 60)
 import { parentGone, pollMsFrom, workOnce } from "./lib.mjs";
 
 const url = process.env.FORTE_FAMILY_URL?.replace(/\/$/, "");

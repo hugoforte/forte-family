@@ -3,8 +3,9 @@ import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { useRail } from "../lib/wide";
+import { MEETING_NOW_PATH } from "../pages/meetingRoom";
 import { areaOf } from "./area";
-import { HEALTH, useHasHealth } from "./healthUi";
+import { AREA_WAYS, useAreas } from "./areas";
 import { Icon, type IconName } from "./Icon";
 import { ShowNothingOnError } from "./notices";
 
@@ -17,7 +18,7 @@ const TABS: Tab[] = [
   { to: "/chores", label: "Chores", icon: "chores" },
   { to: "/training", label: "Training", icon: "training" },
   { to: "/proposals", label: "Proposals", icon: "proposals" },
-  { to: "/more", label: "More", icon: "more", also: ["/family", "/access", "/activity", "/notifications", "/theme"] },
+  { to: "/more", label: "More", icon: "more", also: ["/family", "/access", "/activity", "/notifications", "/theme", "/agent"] },
 ];
 
 const isUnder = (page: string, path: string) => matchPath({ path: page, end: page === "/" }, path) !== null;
@@ -30,7 +31,7 @@ const holds = (tab: Tab, path: string) => [tab.to, ...(tab.also ?? [])].some((pa
 export function MainNav({ viewer }: { viewer: Doc<"members"> }) {
   const { pathname } = useLocation();
   const rail = useRail();
-  const more = !rail && isUnder(HEALTH.to, pathname);
+  const more = !rail && AREA_WAYS.some(({ to }) => isUnder(to, pathname));
   const current = TABS.find((tab) => holds(tab, pathname) || (more && tab.to === "/more"));
   return (
     <nav aria-label="Main" className="tabbar">
@@ -42,7 +43,9 @@ export function MainNav({ viewer }: { viewer: Doc<"members"> }) {
                 <Icon name={tab.icon} />
               </span>
               <span className="tab-label">{tab.label}</span>
-              {tab.to === "/proposals" && viewer.role === "parent" && (
+              {/* During a Family Meeting a Parent's phone may lie on the table, and the
+                  number could be of something that a Child wrote for the Parents. */}
+              {tab.to === "/proposals" && viewer.role === "parent" && !matchPath(MEETING_NOW_PATH, pathname) && (
                 <ShowNothingOnError what="count of waiting Proposals">
                   <WaitingCount />
                 </ShowNothingOnError>
@@ -61,21 +64,24 @@ export function MainNav({ viewer }: { viewer: Doc<"members"> }) {
 }
 
 function RailAreas({ path }: { path: string }) {
-  if (!useHasHealth()) return null;
+  const areas = useAreas();
+  if (areas.length === 0) return null;
   return (
     <div className="rail-areas">
       <p id="rail-areas" className="rail-head">
         Areas
       </p>
       <ul aria-labelledby="rail-areas">
-        <li>
-          <Link to={HEALTH.to} data-area={areaOf(HEALTH.to)} aria-current={isUnder(HEALTH.to, path) ? "page" : undefined}>
-            <span className="tab-icon">
-              <Icon name={HEALTH.icon} />
-            </span>
-            <span className="tab-label">{HEALTH.name}</span>
-          </Link>
-        </li>
+        {areas.map((area) => (
+          <li key={area.to}>
+            <Link to={area.to} data-area={areaOf(area.to)} aria-current={isUnder(area.to, path) ? "page" : undefined}>
+              <span className="tab-icon">
+                <Icon name={area.icon} />
+              </span>
+              <span className="tab-label">{area.name}</span>
+            </Link>
+          </li>
+        ))}
       </ul>
     </div>
   );

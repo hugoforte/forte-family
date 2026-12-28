@@ -89,7 +89,7 @@ export const putBack = mutation({
       const back = { at: e.at, durationMin: e.durationMin, title: e.title, notes: e.notes, exercises: e.exercises, timeZone: e.timeZone, program: e.program };
       await dropEarlierVersions(ctx, "workout", workout._id);
       await ctx.db.patch("workouts", workout._id, { ...back, version: workout.version + 1 });
-      await programWorkoutMoved(ctx, workout.memberId, [workout.program?.id, back.program?.id]);
+      await programWorkoutMoved(ctx, workout.memberId, workout.program?.id, back.program?.id);
       const member = await ctx.db.get("members", workout.memberId);
       await recordChangeIn(ctx, "training", "workout.putBack", asParent, workout.memberId, describeWorkout(back, member?.name));
     } else {

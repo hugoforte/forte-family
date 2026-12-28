@@ -11,8 +11,8 @@ import { LoadedCurrent, SaveProblem, type Notify } from "../design/changedSince"
 import { NoConnection, type Person } from "../design/healthUi";
 import { useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
-import { nextDaysText, weekdayName, zoneName, zonesToPick } from "../lib/medications";
-import { fromDateInput, toDateInput } from "../lib/time";
+import { nextDaysText, weekdayName, zonesToPick } from "../lib/medications";
+import { fromDateInput, toDateInput, zoneName } from "../lib/time";
 import { MedicationText } from "./MedicationText";
 import { nameOf, WhoSees } from "./ObservationFields";
 import { lastSchedule, useOpenMedication, type Medication, type Pattern, type TypedMedication } from "./openMedication";

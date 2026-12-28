@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { getFunctionName, type FunctionReference } from "convex/server";
+import { getFunctionName } from "convex/server";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
@@ -12,24 +12,32 @@ const state = vi.hoisted(() => ({
   // What proposals:pending answers, or throws.
   pending: undefined as { entries: unknown[]; more: boolean } | Error | undefined,
   asked: [] as string[],
-  // What family:get answers.
-  family: undefined as { name: string; theme?: string } | undefined,
+  // What family:get answers, or throws.
+  family: undefined as { name: string; theme?: string } | Error | undefined,
   // What health:people answers: nobody for a Member with Health Off.
   people: undefined as unknown[] | undefined,
+  // What calendar:isShown answers, or throws.
+  hasCalendar: undefined as boolean | Error | undefined,
+  // What tasks:isShown answers, or throws.
+  hasTasks: undefined as boolean | Error | undefined,
+  // What shopping:isShown answers, or throws.
+  hasFood: undefined as boolean | Error | undefined,
+  hasMeetings: undefined as boolean | Error | undefined,
+  hasNotes: undefined as boolean | Error | undefined,
 }));
 
-vi.mock("convex/react", () => ({
-  useQuery: (query: FunctionReference<"query">) => {
+vi.mock("convex/react", async () => {
+  const { queriesFrom } = await import("../test/queriesFrom");
+  const useQuery = (query: Parameters<typeof getFunctionName>[0]) => {
     const name = getFunctionName(query);
     state.asked.push(name);
-    if (name === "family:get") return state.family;
     if (name === "health:people") return state.people;
-    if (name !== "proposals:pending") return undefined;
-    if (state.pending instanceof Error) throw state.pending;
-    return state.pending;
-  },
-  useMutation: () => state.forget,
-}));
+    const answer = { "family:get": state.family, "proposals:pending": state.pending, "calendar:isShown": state.hasCalendar, "tasks:isShown": state.hasTasks, "shopping:isShown": state.hasFood, "meetings:isShown": state.hasMeetings, "notes:isShown": state.hasNotes }[name];
+    if (answer instanceof Error) throw answer;
+    return answer;
+  };
+  return { useQuery, useQueries: queriesFrom(useQuery), useMutation: () => state.forget };
+});
 vi.mock("@workos-inc/authkit-react", () => ({
   useAuth: () => ({
     signOut: () => {
@@ -75,6 +83,11 @@ afterEach(() => {
   state.asked = [];
   state.family = undefined;
   state.people = undefined;
+  state.hasCalendar = undefined;
+  state.hasTasks = undefined;
+  state.hasFood = undefined;
+  state.hasMeetings = undefined;
+  state.hasNotes = undefined;
   state.signOut = () => {};
   localStorage.clear();
   state.forget.mockReset();
@@ -129,8 +142,13 @@ describe("the main navigation", () => {
     ["/activity", "More"],
     ["/notifications", "More"],
     ["/theme", "More"],
+    ["/agent", "More"],
     ["/health", "More"],
     ["/health/add", "More"],
+    ["/calendar", "More"],
+    ["/calendar/event/e1", "More"],
+    ["/tasks", "More"],
+    ["/tasks/task/t1", "More"],
     // The router opens these spellings too.
     ["/Chores/Rewards", "Chores"],
     ["/Family/", "More"],
@@ -161,6 +179,93 @@ describe("the main navigation", () => {
       expect(currentTabs()).toEqual(["Health"]);
     });
 
+    it.each(["/calendar", "/calendar/event/e1"])("has the Calendar for a Member who may see one, and marks it at %s", (path) => {
+      state.hasCalendar = true;
+      showAt(path);
+      expect(within(areas()!).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/health", "/calendar"]);
+      expect(currentTabs()).toEqual(["Calendar"]);
+    });
+
+    it.each([
+      ["none is connected", false],
+      ["it is not known yet", undefined],
+      ["the backend does not know the Calendar", new Error("Could not find public function for 'calendar:isShown'")],
+    ])("says nothing of the Calendar while %s, and keeps the others", (_, hasCalendar) => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      state.hasCalendar = hasCalendar;
+      showAt("/");
+      expect(within(areas()!).getAllByRole("link").map((a) => a.textContent)).toEqual(["Health"]);
+      logged.mockRestore();
+    });
+
+    it.each(["/tasks", "/tasks/task/t1"])("has Tasks after the Calendar, and marks them at %s", (path) => {
+      state.hasCalendar = true;
+      state.hasTasks = true;
+      showAt(path);
+      expect(within(areas()!).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Health", "/health"], ["Calendar", "/calendar"], ["Tasks", "/tasks"]]);
+      expect(currentTabs()).toEqual(["Tasks"]);
+    });
+
+    it.each([
+      ["they are Off", false],
+      ["it is not known yet", undefined],
+      ["the backend does not know them", new Error("Could not find public function for 'tasks:isShown'")],
+    ])("says nothing of Tasks while %s, and keeps the others", (_, hasTasks) => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      state.hasTasks = hasTasks;
+      showAt("/");
+      expect(within(areas()!).getAllByRole("link").map((a) => a.textContent)).toEqual(["Health"]);
+      logged.mockRestore();
+    });
+
+    it("has Food last, and marks it on the Shopping List", () => {
+      state.hasTasks = true;
+      state.hasFood = true;
+      showAt("/food/shopping");
+      expect(within(areas()!).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Health", "/health"], ["Tasks", "/tasks"], ["Food", "/food"]]);
+      expect(currentTabs()).toEqual(["Food"]);
+    });
+
+    it.each([
+      ["it is Off", false],
+      ["it is not known yet", undefined],
+      ["the backend does not know it", new Error("Could not find public function for 'shopping:isShown'")],
+    ])("says nothing of Food while %s, and keeps the others", (_, hasFood) => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      state.hasFood = hasFood;
+      showAt("/");
+      expect(within(areas()!).getAllByRole("link").map((a) => a.textContent)).toEqual(["Health"]);
+      logged.mockRestore();
+    });
+
+    it("has Meetings after Food, and marks it on the page of the day", () => {
+      state.hasFood = true;
+      state.hasMeetings = true;
+      showAt("/meetings/day");
+      expect(within(areas()!).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Health", "/health"], ["Food", "/food"], ["Meetings", "/meetings"]]);
+      expect(currentTabs()).toEqual(["Meetings"]);
+    });
+
+    it.each(["/notes", "/notes/n1"])("has Notes last, and marks them at %s", (path) => {
+      state.hasMeetings = true;
+      state.hasNotes = true;
+      showAt(path);
+      expect(within(areas()!).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Health", "/health"], ["Meetings", "/meetings"], ["Notes", "/notes"]]);
+      expect(currentTabs()).toEqual(["Notes"]);
+    });
+
+    it.each([
+      ["it is Off", false],
+      ["it is not known yet", undefined],
+      ["the backend does not know it", new Error("Could not find public function for 'meetings:isShown'")],
+    ])("says nothing of Meetings while %s, and keeps the others", (_, hasMeetings) => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      state.hasMeetings = hasMeetings;
+      showAt("/");
+      expect(within(areas()!).getAllByRole("link").map((a) => a.textContent)).toEqual(["Health"]);
+      logged.mockRestore();
+    });
+
     it.each([["Off", []], ["not known yet", undefined]])("has no list, nor its heading, while Health is %s", (_, people) => {
       state.people = people;
       showAt("/");
@@ -174,6 +279,9 @@ describe("the main navigation", () => {
     showAt("/");
     expect(within(mainNav()).getAllByRole("link")).toHaveLength(5);
     expect(state.asked).not.toContain("health:people");
+    expect(state.asked).not.toContain("calendar:isShown");
+    expect(state.asked).not.toContain("tasks:isShown");
+    expect(state.asked).not.toContain("shopping:isShown");
   });
 
   it("marks no tab on a page that does not exist", () => {
@@ -215,6 +323,15 @@ describe("the count on Proposals", () => {
     expect(proposals()).toHaveAccessibleName("Proposals");
   });
 
+  // A Parent's phone may lie on the table then, and what waits can be something that a
+  // Child wrote for the Parents.
+  it.each(["/meetings/now", "/meetings/now/", "/Meetings/Now"])("is not there, nor asked for, on the page of the Family Meeting at %s", (path) => {
+    state.pending = waiting(3);
+    showAt(path, dana);
+    expect(proposals()).toHaveAccessibleName("Proposals");
+    expect(state.asked).not.toContain("proposals:pending");
+  });
+
   it("does not ask for a Child, who may not see them", () => {
     showAt("/", sam);
     expect(state.asked).not.toContain("proposals:pending");
@@ -235,16 +352,134 @@ describe("the way back", () => {
     ["/activity", "More", "/more"],
     ["/notifications", "More", "/more"],
     ["/theme", "More", "/more"],
+    ["/agent", "More", "/more"],
     ["/access", "Family", "/family"],
     ["/training/import", "Training", "/training"],
     ["/health/add", "Health", "/health"],
     ["/health/trends", "Health", "/health"],
     ["/health/visits", "Health", "/health"],
     ["/health/medications", "Health", "/health"],
+    ["/calendar", "More", "/more"],
+    ["/calendar/event/e1", "Calendar", "/calendar"],
+    ["/tasks/task/t1", "Tasks", "/tasks"],
+    ["/tasks/projects", "More", "/more"],
+    ["/tasks/project/p1", "Projects", "/tasks/projects"],
+    ["/tasks/template/t1", "Projects", "/tasks/projects"],
+    ["/food/recipes", "More", "/more"],
+    ["/food/recipe/r1", "Recipes", "/food/recipes"],
+    ["/food/recipe/r1/list", "Recipe", "/food/recipe/r1"],
+    ["/notes", "More", "/more"],
+    ["/notes/n1", "Notes", "/notes"],
     ["/Family/", "More", "/more"],
   ])("from %s goes to %s", (path, label, to) => {
     showAt(path);
     expect(screen.getByRole("link", { name: `Back to ${label}` })).toHaveAttribute("href", to);
+  });
+
+  it.each([
+    [{ week: "2027-01-11" }, "/calendar?week=2027-01-11"],
+    [{ week: "last week" }, "/calendar"],
+    [{ week: "&whose=theo" }, "/calendar"],
+    [{ week: 11 }, "/calendar"],
+    [null, "/calendar"],
+  ])("from an Event is to the week it was opened from: %j", (carried, to) => {
+    render(
+      <MemoryRouter initialEntries={[{ pathname: "/calendar/event/e1", state: carried }]}>
+        <AppShell viewer={dana}>
+          <p>Page</p>
+        </AppShell>
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("link", { name: "Back to Calendar" })).toHaveAttribute("href", to);
+  });
+
+  it.each([
+    [{ project: "p1" }, "Project", "/tasks/project/p1"],
+    [{ project: "../family" }, "Tasks", "/tasks"],
+    [{ project: 11 }, "Tasks", "/tasks"],
+    [{ meeting: "/meetings/now" }, "Family Meeting", "/meetings/now"],
+    [{ meeting: "/meetings/past/m1" }, "Family Meeting", "/meetings/past/m1"],
+    [{ meeting: "/meetings" }, "Meetings", "/meetings"],
+    [{ meeting: "/meetings/../family" }, "Tasks", "/tasks"],
+    [{ meeting: 11 }, "Tasks", "/tasks"],
+    [null, "Tasks", "/tasks"],
+  ])("from a Task is to the Project or the Meeting it was opened from: %j", (carried, label, to) => {
+    render(
+      <MemoryRouter initialEntries={[{ pathname: "/tasks/task/t1", state: carried }]}>
+        <AppShell viewer={dana}>
+          <p>Page</p>
+        </AppShell>
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("link", { name: `Back to ${label}` })).toHaveAttribute("href", to);
+  });
+
+  it.each([
+    [{ agentOf: "dana" }, "Your Agent", "/agent"],
+    [{ agentOf: 11 }, "Family", "/family"],
+    [null, "Family", "/family"],
+  ])("from Access is to Your Agent when that led there: %j", (carried, label, to) => {
+    render(
+      <MemoryRouter initialEntries={[{ pathname: "/access", state: carried }]}>
+        <AppShell viewer={dana}>
+          <p>Page</p>
+        </AppShell>
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("link", { name: `Back to ${label}` })).toHaveAttribute("href", to);
+  });
+
+  it.each(["/tasks", "/chores", "/chores/rewards", "/food/shopping"])("from %s is to the Family Meeting that led there, and to no other place", (path) => {
+    const back = (carried: object | null) => {
+      cleanup();
+      render(
+        <MemoryRouter initialEntries={[{ pathname: path, state: carried }]}>
+          <AppShell viewer={dana}>
+            <p>Page</p>
+          </AppShell>
+        </MemoryRouter>,
+      );
+      return screen.queryByRole("link", { name: /^Back to/ })?.getAttribute("href");
+    };
+    const without = back(null);
+    expect(back({ meeting: "/meetings/now" })).toBe("/meetings/now");
+    expect(back({ meeting: "/meetings" })).toBe("/meetings");
+    expect(back({ meeting: "/meetings/parents" })).toBe(without);
+    expect(back({ meeting: "//example.com" })).toBe(without);
+  });
+
+  // The state says which of the pages of the Parents' Meeting it is.
+  it.each([
+    ["/meetings/parents", null, "/meetings", null],
+    ["/meetings/parents", { at: "now" }, "/meetings/parents", null],
+    ["/meetings/parents", { at: "p1" }, "/meetings/parents", null],
+    ["/tasks/task/t1", { meeting: "/meetings/parents" }, "/meetings/parents", null],
+    ["/tasks/task/t1", { meeting: "/meetings/parents", at: "p1" }, "/meetings/parents", { at: "p1" }],
+  ])("for a Parent, from %s with %j, is to %s with %j, and says “Meetings”", (from, carried, to, state) => {
+    const Where = () => <output>{JSON.stringify(useLocation())}</output>;
+    render(
+      <MemoryRouter initialEntries={[{ pathname: from, state: carried }]}>
+        <AppShell viewer={dana}>
+          <Where />
+        </AppShell>
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("link", { name: "Back to Meetings" }));
+    expect(JSON.parse(screen.getByRole("status").textContent!)).toMatchObject({ pathname: to, state });
+  });
+
+  it("for a Child says nothing of a Parents' Meeting", () => {
+    showAt("/meetings/parents");
+    expect(screen.queryByRole("link", { name: /^Back to/ })).toBeNull();
+    cleanup();
+    render(
+      <MemoryRouter initialEntries={[{ pathname: "/tasks/task/t1", state: { meeting: "/meetings/parents", at: "p1" } }]}>
+        <AppShell viewer={sam}>
+          <p>Page</p>
+        </AppShell>
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("link", { name: "Back to Tasks" })).toHaveAttribute("href", "/tasks");
   });
 
   it("from a page of Health is to the same Member's, and hands on nothing elsewhere", () => {
@@ -295,6 +530,39 @@ describe("the theme", () => {
     showAt("/", { ...sam, theme: "rooms" });
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(kept()).toBe("rooms");
+    await waitFor(() => expect(state.order).toContain("signOut"));
+    expect(kept()).toBe("sticker-chart");
+  });
+
+  it("is the Family's as it last came, and never the Member's, when it fails before the sign-out", async () => {
+    state.forget.mockResolvedValue(true);
+    const at = (viewer: typeof sam) => (
+      <MemoryRouter>
+        <AppShell viewer={viewer}>
+          <p>Page</p>
+        </AppShell>
+      </MemoryRouter>
+    );
+    const own = { ...sam, theme: "rooms" };
+    state.family = { name: "Marlowe Family", theme: "fridge-door" };
+    const { rerender } = render(at(own));
+    state.family = { name: "The Marlowes", theme: "family-binder" };
+    rerender(at({ ...own }));
+    state.family = new Error("Server Error");
+    rerender(at({ ...own }));
+    expect(screen.getByText("The Marlowes")).toBeInTheDocument();
+    expect(kept()).toBe("rooms");
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(state.order).toContain("signOut"));
+    expect(kept()).toBe("family-binder");
+  });
+
+  it("is the first one after a sign-out when the Family's never came", async () => {
+    state.forget.mockResolvedValue(true);
+    state.family = new Error("Server Error");
+    showAt("/", { ...sam, theme: "rooms" });
+    expect(kept()).toBe("rooms");
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(state.order).toContain("signOut"));
     expect(kept()).toBe("sticker-chart");
   });

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { ConvexError } from "convex/values";
 import { toKg } from "../lib/training";
+import { queriesFrom } from "../test/queriesFrom";
 
 const AT = new Date(2026, 11, 20, 7, 30).getTime();
 const squat = { id: "lib:Barbell_Squat", name: "Barbell Squat", type: "weightReps", equipment: "barbell", muscles: ["quadriceps"] };
@@ -32,21 +33,25 @@ const state = vi.hoisted(() => ({
   calls: [] as [string, unknown][],
   result: { status: "applied" } as unknown,
   failure: null as Error | null,
+  // An answer waits for this, when a test sets it.
+  answer: null as Promise<unknown> | null,
   extra: [] as unknown[],
   program: null as unknown,
+  members: undefined as unknown,
 }));
 
 vi.mock("convex/react", () => ({
   useQuery: (query: Parameters<typeof getFunctionName>[0]) => {
     const name = getFunctionName(query);
-    if (name === "members:list") return [
-      { _id: "pat", name: "Pat", role: "parent" },
-      { _id: "sam", name: "Sam", role: "child" },
-    ];
     if (name === "programs:get") return state.program;
     if (name === "exercises:catalog") return { exercises: [...state.extra, squat, plank] };
     throw new Error(`Unexpected query ${name}`);
   },
+  useQueries: queriesFrom((query) => {
+    if (getFunctionName(query) !== "members:list") throw new Error(`Unexpected query ${getFunctionName(query)}`);
+    if (state.members instanceof Error) throw state.members;
+    return state.members;
+  }),
   // One Workout a page, so paging shows with a few.
   usePaginatedQuery: (query: Parameters<typeof getFunctionName>[0], args: { memberId?: string }) => {
     if (getFunctionName(query) !== "workouts:list") throw new Error(`Unexpected paginated query ${getFunctionName(query)}`);
@@ -63,6 +68,7 @@ vi.mock("convex/react", () => ({
   },
   useMutation: (mutation: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => {
     state.calls.push([getFunctionName(mutation), args]);
+    await state.answer;
     if (state.failure) throw state.failure;
     return state.result;
   },
@@ -105,7 +111,13 @@ const enrollment = {
   recent: [{ at: AT, workoutKey: "A", exercises: [{ key: "squat", equipment: "barbell", outcome: "failure", from: 60, to: 60 }] }],
 };
 
+const FAMILY = [
+  { _id: "pat", name: "Pat", role: "parent" },
+  { _id: "sam", name: "Sam", role: "child" },
+];
+
 beforeEach(() => {
+  state.members = FAMILY;
   vi.spyOn(window, "confirm").mockReturnValue(true);
 });
 
@@ -116,6 +128,7 @@ afterEach(() => {
   state.loaded = 1;
   state.loading = false;
   state.failure = null;
+  state.answer = null;
   state.extra = [];
   state.program = null;
   state.listArgs = [];
@@ -592,5 +605,188 @@ describe("Training", () => {
     fireEvent.click(within(screen.getByRole("form", { name: "Change Leg day" })).getByRole("button", { name: "Save" }));
     await screen.findByText("Leg day was saved.");
     expect(state.calls[0][1]).toMatchObject({ program: { id: "stronglifts", workoutKey: "A" } });
+  });
+});
+
+describe("a row of the Workouts that is decided", () => {
+  const three = ["Leg day", "Long run", "Swim"].map((title, i) => workout({ _id: `w${i}`, title }));
+  const rows = () => within(screen.getByRole("list", { name: "Workouts" })).queryAllByRole("listitem").filter((li) => li.parentElement!.getAttribute("aria-label") === "Workouts");
+  const texts = () => rows().map((li) => li.querySelector(".row-title")?.textContent ?? li.textContent);
+  const statuses = () => screen.queryAllByRole("status").map((one) => one.textContent);
+  const pressAt = async (at: number, name: string) => {
+    const button = within(rows()[at]).getByRole("button", { name });
+    button.focus();
+    await act(async () => void fireEvent.click(button));
+    return button;
+  };
+  function show(titles: string[]) {
+    state.loaded = 3;
+    state.workouts.set("sam", three.filter(({ title }) => titles.includes(title)));
+    const page = () => <Training viewer={sam} />;
+    const { rerender } = render(page(), { wrapper: MemoryRouter });
+    return () => rerender(page());
+  }
+  // As the backend does it: the row leaves the list, and then the answer is there.
+  const removes = async (at: number, title: string) => {
+    state.workouts.set("sam", (state.workouts.get("sam") as { title: string }[]).filter((one) => one.title !== title));
+    await pressAt(at, "Delete");
+  };
+
+  it("says so in its place after “Delete”, with the focus there", async () => {
+    show(["Leg day", "Long run", "Swim"]);
+    await removes(1, "Long run");
+    expect(texts()).toEqual(["Leg day", "Long run was deleted.", "Swim"]);
+    expect(screen.getByText("Long run was deleted.")).toHaveFocus();
+    // The next one says it in its own place, and once.
+    await removes(0, "Leg day");
+    expect(texts()).toEqual(["Leg day was deleted.", "Swim"]);
+    expect(screen.getByText("Leg day was deleted.")).toHaveFocus();
+  });
+
+  it("says so also when it was the last one", async () => {
+    show(["Swim"]);
+    await removes(0, "Swim");
+    expect(texts()).toEqual(["Swim was deleted."]);
+    expect(screen.getByText("Swim was deleted.")).toHaveFocus();
+    expect(screen.getByText("No Workouts yet.")).toBeInTheDocument();
+  });
+
+  it("keeps the focus on its button, says why beside it and takes one press at a time, when it is refused", async () => {
+    show(["Leg day", "Swim"]);
+    let refuse: () => void = () => {};
+    state.answer = new Promise((_, reject) => (refuse = () => reject(new ConvexError("The Workout Swim changed since; look at it again"))));
+    const button = await pressAt(1, "Delete");
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveFocus();
+    await pressAt(0, "Delete");
+    await pressAt(0, "Edit");
+    expect(state.calls).toHaveLength(1);
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    button.focus();
+    await act(async () => refuse());
+    expect(texts()).toEqual(["Leg day", "The Workout Swim changed since; look at it again", "Swim"]);
+    expect(screen.getByRole("alert")).toHaveTextContent("changed since");
+    expect(button).toHaveFocus();
+    expect(button).toHaveAttribute("aria-disabled", "false");
+  });
+
+  it("says what was saved at the row, with the focus there", async () => {
+    show(["Leg day", "Swim"]);
+    await pressAt(1, "Edit");
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Save" })));
+    expect(texts()).toEqual(["Leg day", "Swim was saved.", "Swim"]);
+    expect(screen.getByText("Swim was saved.")).toHaveFocus();
+  });
+
+  it("says one thing at a time, at the top for a new Workout, with the focus there", async () => {
+    show(["Leg day", "Swim"]);
+    await removes(1, "Swim");
+    fireEvent.click(screen.getByRole("button", { name: "Log a Workout" }));
+    expect(statuses()).toEqual([]);
+    fireEvent.change(screen.getByLabelText("Workout"), { target: { value: "Hike" } });
+    const log = screen.getByRole("button", { name: "Log" });
+    log.focus();
+    await act(async () => void fireEvent.click(log));
+    expect(statuses()).toEqual(["Hike was saved."]);
+    expect(texts()).toEqual(["Leg day"]);
+    expect(screen.getByText("Hike was saved.")).toHaveFocus();
+  });
+
+  it("is said at the top once the Workouts of somebody else are shown, whatever came of it", async () => {
+    show(["Leg day"]);
+    for (const isRefused of [false, true]) {
+      let settle: () => void = () => {};
+      state.answer = new Promise((resolve, reject) => (settle = () => (isRefused ? reject(new ConvexError("Not now")) : resolve(undefined))));
+      await pressAt(0, "Delete");
+      fireEvent.change(screen.getByLabelText("Whose Workouts"), { target: { value: "pat" } });
+      await act(async () => settle());
+      expect(screen.getByText(isRefused ? "Not now" : "Leg day was deleted.")).toBeInTheDocument();
+      expect(texts()).toEqual([]);
+      fireEvent.change(screen.getByLabelText("Whose Workouts"), { target: { value: "sam" } });
+      expect(texts()).toEqual(["Leg day"]);
+      expect(statuses()).toEqual([]);
+    }
+  });
+});
+
+describe("Training while the names of the Family do not load", () => {
+  const LOST = "The names of the Family could not load.";
+  const alerts = () => screen.queryAllByRole("alert").map((one) => one.textContent);
+  const chosen = (label: string) => (screen.getByLabelText(label) as HTMLSelectElement).selectedOptions[0]?.textContent;
+  const options = (label: string) => [...(screen.getByLabelText(label) as HTMLSelectElement).options].map((one) => one.textContent);
+  const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  function show(at: { state?: unknown } = {}) {
+    const page = () => (
+      <MemoryRouter initialEntries={[{ pathname: "/training", ...at }]}>
+        <Training viewer={sam} />
+      </MemoryRouter>
+    );
+    const { rerender } = render(page());
+    return (members: unknown) => {
+      state.members = members;
+      rerender(page());
+    };
+  }
+
+  it("keeps the form with all that is typed, and logs it for whom it was", async () => {
+    const turn = show();
+    fireEvent.click(screen.getByRole("button", { name: "Log a Workout" }));
+    type("Workout", "Long run");
+    type("Whose", "pat");
+    turn(new Error("Server Error"));
+    expect(screen.getByLabelText("Workout")).toHaveValue("Long run");
+    // Not “Mine”, the first one of the list: it is still Pat's.
+    expect(chosen("Whose")).toBe("A name that is not here");
+    expect(options("Whose")).toEqual(["Mine", "A name that is not here"]);
+    expect(alerts()).toEqual([LOST]);
+    turn(undefined);
+    expect(screen.getByLabelText("Workout")).toHaveValue("Long run");
+    expect(chosen("Whose")).toBe("Loading…");
+    turn(new Error("Server Error"));
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Log" })));
+    expect(state.calls).toEqual([["workouts:add", expect.objectContaining({ memberId: "pat", title: "Long run" })]]);
+  });
+
+  it("keeps the names once they are back, and says when whoever it was for left", () => {
+    const turn = show();
+    fireEvent.click(screen.getByRole("button", { name: "Log a Workout" }));
+    type("Whose", "pat");
+    turn(new Error("Server Error"));
+    turn(FAMILY);
+    expect(chosen("Whose")).toBe("Pat");
+    expect(alerts()).toEqual([]);
+    // With nobody else left there is nothing to choose, but this one is not Sam's.
+    turn(FAMILY.slice(1));
+    expect(chosen("Whose")).toBe("No longer in the Family");
+    type("Whose", "sam");
+    expect(screen.queryByLabelText("Whose")).not.toBeInTheDocument();
+  });
+
+  it("keeps whose Workouts are shown, and a Workout that is being changed", async () => {
+    state.workouts.set("pat", [workout({ _id: "w2", memberId: "pat", memberName: "Pat", title: "Long run" })]);
+    const turn = show();
+    type("Whose Workouts", "pat");
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(within(screen.getByRole("form", { name: "Change Long run" })).getByLabelText("Workout"), { target: { value: "Longer run" } });
+    turn(new Error("Server Error"));
+    expect(screen.getByRole("form", { name: "Change Long run" })).toContainElement(screen.getByDisplayValue("Longer run"));
+    expect(chosen("Whose Workouts")).toBe("A name that is not here");
+    expect(options("Whose Workouts")).toEqual(["Everyone's", "Mine", "A name that is not here"]);
+    expect(alerts()).toEqual([LOST]);
+    turn(FAMILY);
+    expect(chosen("Whose Workouts")).toBe("Pat");
+    expect(screen.getByDisplayValue("Longer run")).toBeInTheDocument();
+  });
+
+  it("opens and logs one's own without them", async () => {
+    state.members = new Error("Server Error");
+    show();
+    expect(chosen("Whose Workouts")).toBe("Mine");
+    fireEvent.click(screen.getByRole("button", { name: "Log a Workout" }));
+    expect(chosen("Whose")).toBe("Mine");
+    type("Workout", "Swim");
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Log" })));
+    expect(state.calls).toEqual([["workouts:add", expect.objectContaining({ memberId: "sam", title: "Swim" })]]);
   });
 });

@@ -17,6 +17,9 @@ vi.mock("convex/react", () => ({
     const name = getFunctionName(query);
     if (name === "push:config") return { publicKey: state.publicKey };
     if (name === "push:isOn") return args === "skip" ? undefined : state.onFor.has((args as { endpoint: string }).endpoint);
+    // The Reminders of Tasks have tests of their own (TaskReminders.test.tsx), and that of
+    // the Family Meeting has too (MeetingReminder.test.tsx).
+    if (name === "tasks:isShown" || name === "meetings:isShown") return false;
     throw new Error(`Unexpected query ${name}`);
   },
   useMutation: (mutation: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => {
@@ -109,6 +112,33 @@ describe("Notifications", () => {
     state.current = phone;
     render(<Notifications viewer={me} />);
     expect(await screen.findByText(/Notifications are/)).toHaveTextContent("off for this device");
+  });
+
+  it("says before the press that those of somebody else end here, and not whose", async () => {
+    const ENDS = "If somebody else in the Family gets their notifications on this device, those end when you turn yours on.";
+    state.current = phone;
+    state.subscribeDevice.mockResolvedValue(phone);
+    render(<Notifications viewer={me} />);
+    const turnOn = await screen.findByRole("button", { name: "Turn on for this device" });
+    expect(turnOn).toHaveAccessibleDescription(ENDS);
+    fireEvent.click(turnOn);
+    expect(await screen.findByRole("status")).toHaveTextContent("Turned on for this device.");
+    expect(screen.queryByText(ENDS)).not.toBeInTheDocument();
+    cleanup();
+
+    // Nobody gets any on a device that was never turned on, such as one's own phone.
+    state.current = null;
+    render(<Notifications viewer={me} />);
+    expect(await screen.findByRole("button", { name: "Turn on for this device" })).toHaveAccessibleDescription("");
+    expect(screen.queryByText(ENDS)).not.toBeInTheDocument();
+    cleanup();
+
+    // And where nothing can be turned on, nothing ends.
+    vi.stubGlobal("Notification", { permission: "denied" });
+    state.current = { ...phone, endpoint: "https://push.example.org/2" };
+    render(<Notifications viewer={me} />);
+    expect(await screen.findByText(/for this device\.$/)).toBeInTheDocument();
+    expect(screen.queryByText(ENDS)).not.toBeInTheDocument();
   });
 
   it("says what to do when the Member blocks notifications", async () => {

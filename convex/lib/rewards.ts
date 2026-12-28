@@ -5,9 +5,9 @@
 // (CHILD_MAY_ONLY). Buying is a Child's own part (doOwn): it spends their
 // Points at once and makes a Purchase that waits for a Parent.
 import { ConvexError } from "convex/values";
-import type { MutationCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc } from "../_generated/dataModel";
-import type { Caller } from "./access";
+import { levelFor, type Caller } from "./access";
 import { recordActivity } from "./activity";
 import { notify, parentIds } from "./notify";
 import { recordChange } from "./chores";
@@ -167,6 +167,17 @@ const buy: ProposalKind<BuyArgs> = {
     await notify(ctx, await parentIds(ctx), { title: `${child.name} bought ${reward.title}`, body: "Give it when you can.", url: "/chores/rewards" });
   },
 };
+
+// Whether some Reward waits for a Parent to give it, for the Family Meeting. As with a Chore
+// (waitsToConfirm in chores.ts), not how many, and no while the caller's Access is Off.
+export async function waitsToGive(ctx: QueryCtx, caller: Caller): Promise<boolean> {
+  if ((await levelFor(ctx, caller, "choresAndRewards")) === "off") return false;
+  const one = await ctx.db
+    .query("purchases")
+    .withIndex("by_status_decided", (q) => q.eq("status", "waiting"))
+    .first();
+  return one !== null;
+}
 
 // A Member leaves: the Parent removing them refunds their waiting
 // Purchases, since there is no one left to give them to.

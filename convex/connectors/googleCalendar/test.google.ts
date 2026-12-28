@@ -1,0 +1,472 @@
+// A made-up Google Calendar for the tests, on nobody's network. It knows nothing
+// of the Connector: each rule is from Google's own pages, read on December 26,
+// 2026, and named beside it by its path under
+// https://developers.google.com/workspace/calendar/api/. What those pages leave
+// open is a setting here (`tells`, `tokenKeepsWindow`), so a test can try each
+// way it may be. All calendars, Events and addresses are made up.
+import { vi } from "vitest";
+
+export type Fields = Record<string, unknown>;
+type Stored = { id: string; fields: Fields; version: number; updated: number };
+// An occurrence that was changed or deleted alone.
+type Exception = { fields?: Fields; version: number; updated: number };
+type Item = { id: string; resource: Fields; from: number; to: number };
+export type Role = "none" | "freeBusyReader" | "reader" | "writerWithoutPrivateAccess" | "writer" | "owner";
+
+export type Asked = { method: string; url: URL; headers: Headers; body: unknown; redirect: string | undefined; signal: AbortSignal | null | undefined };
+
+const DAY = 24 * 60 * 60_000;
+const ORIGIN = "https://www.googleapis.com";
+
+// --- Times. Written with Intl alone, so that a mistake in the app's own time
+// functions is no mistake here as well.
+
+const formats = new Map<string, { wall: Intl.DateTimeFormat; offset: Intl.DateTimeFormat }>();
+function formatsFor(timeZone: string) {
+  const known = formats.get(timeZone) ?? {
+    wall: new Intl.DateTimeFormat("sv-SE", { timeZone, dateStyle: "short", timeStyle: "medium" }),
+    offset: new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "longOffset" }),
+  };
+  formats.set(timeZone, known);
+  return known;
+}
+const wallOf = (at: number, timeZone: string) => formatsFor(timeZone).wall.format(at).replace(" ", "T");
+function offsetOf(at: number, timeZone: string): string {
+  const name = formatsFor(timeZone).offset.formatToParts(at).find((p) => p.type === "timeZoneName")!.value;
+  return name === "GMT" ? "Z" : name.slice(3);
+}
+// The moment of a wall-clock time such as 2027-02-02T16:00:00.
+export function moment(wall: string, timeZone: string): number {
+  const guess = Date.parse(`${wall}Z`);
+  for (const near of [guess - DAY, guess + DAY]) {
+    const at = Date.parse(wall + offsetOf(near, timeZone));
+    if (wallOf(at, timeZone) === wall) return at;
+  }
+  throw new Error(`The clocks skip ${wall}`);
+}
+const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
+
+type Time = { date?: string; dateTime?: string; timeZone?: string };
+const timeOf = (fields: Fields, key: string) => fields[key] as Time;
+
+// --- Errors, as guides/errors shows them.
+
+export const errorBody = (code: number, reason: string, message: string, domain = "global") => ({ error: { errors: [{ domain, reason, message }], code, message } });
+export const answer = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+  new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers: { "Content-Type": "application/json; charset=UTF-8", ...headers } });
+class Refused extends Error {
+  readonly response: Response;
+  constructor(code: number, reason: string, message: string, domain?: string) {
+    super(message);
+    this.response = answer(code, errorBody(code, reason, message, domain));
+  }
+}
+
+// --- The `fields` parameter (guides/performance): names with commas between, a/b
+// for a field within a field, and a(b,c) for more of them. An error in it is a 400.
+
+type Selection = Map<string, Selection | null>;
+
+function selectionOf(text: string): Selection {
+  let at = 0;
+  const wrong = () => new Refused(400, "invalidParameter", `Invalid field selection ${text.slice(at)}`);
+  const list = (): Selection => {
+    const selected: Selection = new Map();
+    for (;;) {
+      const name = /^\w+/.exec(text.slice(at))?.[0];
+      if (!name) throw wrong();
+      at += name.length;
+      if (text[at] === "/") {
+        at++;
+        const inner = /^\w+/.exec(text.slice(at))?.[0];
+        if (!inner) throw wrong();
+        at += inner.length;
+        selected.set(name, new Map([[inner, null]]));
+      } else if (text[at] === "(") {
+        at++;
+        selected.set(name, list());
+        if (text[at++] !== ")") throw wrong();
+      } else selected.set(name, null);
+      if (text[at] !== ",") return selected;
+      at++;
+    }
+  };
+  const selected = list();
+  if (at !== text.length) throw wrong();
+  return selected;
+}
+
+// Every field of v3/reference/events and of a page of v3/reference/events/list
+// that a selection here may name.
+const TIME = { date: 0, dateTime: 0, timeZone: 0 };
+const PERSON = { id: 0, email: 0, displayName: 0, self: 0 };
+const KNOWN = {
+  kind: 0, etag: 0, summary: 0, description: 0, updated: 0, timeZone: 0, accessRole: 0, defaultReminders: 0, nextPageToken: 0, nextSyncToken: 0,
+  items: {
+    kind: 0, etag: 0, id: 0, status: 0, htmlLink: 0, created: 0, updated: 0, summary: 0, description: 0, location: 0, colorId: 0,
+    creator: PERSON, organizer: PERSON, start: TIME, end: TIME, endTimeUnspecified: 0, recurrence: 0, recurringEventId: 0, originalStartTime: TIME,
+    transparency: 0, visibility: 0, iCalUID: 0, sequence: 0,
+    attendees: { ...PERSON, organizer: 0, resource: 0, optional: 0, responseStatus: 0, comment: 0, additionalGuests: 0 },
+    attendeesOmitted: 0, extendedProperties: { private: 0, shared: 0 }, hangoutLink: 0, conferenceData: 0, anyoneCanAddSelf: 0, guestsCanInviteOthers: 0,
+    guestsCanModify: 0, guestsCanSeeOtherGuests: 0, privateCopy: 0, locked: 0, reminders: 0, source: 0, workingLocationProperties: 0, outOfOfficeProperties: 0,
+    focusTimeProperties: 0, attachments: 0, birthdayProperties: 0, eventType: 0,
+  },
+};
+
+function select(value: unknown, selection: Selection | null, known: unknown): unknown {
+  if (selection === null) return value;
+  for (const name of selection.keys()) {
+    if (typeof known !== "object" || known === null || !(name in known)) throw new Refused(400, "invalidParameter", `Invalid field selection ${name}`);
+  }
+  // Read against what is known first, so that a wrong name is told on an empty page too.
+  for (const [name, inner] of selection) if (inner) select({}, inner, (known as Fields)[name]);
+  if (Array.isArray(value)) return value.map((v) => select(v, selection, known));
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(
+    [...selection].flatMap(([name, inner]) => {
+      const of = (value as Fields)[name];
+      return of === undefined ? [] : [[name, select(of, inner, (known as Fields)[name])]];
+    }),
+  );
+}
+
+// v3/reference/events/list: the parameters, and those that may not come with a
+// sync token.
+const PARAMETERS = [
+  "alwaysIncludeEmail", "eventTypes", "iCalUID", "maxAttendees", "maxResults", "orderBy", "pageToken", "privateExtendedProperty", "q", "sharedExtendedProperty",
+  "showDeleted", "showHiddenInvitations", "singleEvents", "syncToken", "timeMax", "timeMin", "timeZone", "updatedMin",
+  // guides/performance
+  "fields",
+];
+const NOT_WITH_A_TOKEN = ["iCalUID", "orderBy", "privateExtendedProperty", "q", "sharedExtendedProperty", "timeMin", "timeMax", "updatedMin"];
+// "Must be an RFC3339 timestamp with mandatory time zone offset."
+const RFC3339 = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/;
+
+export type Settings = {
+  id: string;
+  timeZone: string;
+  role?: Role;
+  // Whether a read of changes keeps to the time that the first read asked for. The
+  // pages do not say.
+  tokenKeepsWindow?: boolean;
+  // Whether it tells of an Event that moved out of that time, where it keeps to it.
+  // The pages do not say.
+  tellsMovedOut?: boolean;
+  // How it tells, in a read of changes with singleEvents, of occurrences that a
+  // change to the whole series took away: each of them, the series by its own id, or
+  // not at all. The pages do not say; v3/reference/events/list says that "all events
+  // deleted" are told, and that singleEvents gives "not the underlying recurring
+  // events".
+  tells?: "occurrences" | "series" | "silent";
+  // How many Events the pages have, one after the other and again; 0 is an empty one.
+  // "The number of events in the resulting page may be less than this value, or none
+  // at all, even if there are more" (v3/reference/events/list).
+  pages?: number[];
+};
+
+export class MadeUpGoogle {
+  readonly asked: Asked[] = [];
+  readonly settings: Required<Settings>;
+  // The access tokens it takes now.
+  readonly tokens = new Set(["ya29.made-up-token"]);
+  // An answer in place of its own, for each request until it is taken away.
+  instead: undefined | ((asked: Asked) => Response | Promise<Response> | undefined);
+
+  private readonly events = new Map<string, Stored>();
+  private readonly exceptions = new Map<string, Exception>();
+  // Each occurrence there ever was, by its series.
+  private readonly former = new Map<string, Map<string, Time>>();
+  private log: string[] = [];
+  private oldestToken = 0;
+
+  constructor(settings: Settings) {
+    this.settings = { role: "reader", tokenKeepsWindow: true, tellsMovedOut: true, tells: "occurrences", pages: [], ...settings };
+    vi.stubGlobal("fetch", this.fetch);
+  }
+
+  // --- What people do in it.
+
+  // An Event, with the parts of v3/reference/events that it has. One with
+  // `recurrence` is a series.
+  put(id: string, fields: Fields): void {
+    const before = this.events.get(id);
+    this.events.set(id, { id, fields: { ...before?.fields, ...fields }, version: (before?.version ?? 0) + 1, updated: Date.now() });
+    this.log.push(id);
+    this.remember(id);
+  }
+  remove(id: string): void {
+    this.events.delete(id);
+    for (const instance of this.former.get(id)?.keys() ?? []) this.exceptions.delete(instance);
+    this.log.push(id);
+  }
+  // One occurrence alone, by its number from 0.
+  putOccurrence(seriesId: string, n: number, fields: Fields): void {
+    const id = this.occurrence(seriesId, n);
+    const before = this.exceptions.get(id);
+    this.exceptions.set(id, { fields: { ...before?.fields, ...fields }, version: (before?.version ?? 0) + 1, updated: Date.now() });
+    this.log.push(id);
+  }
+  removeOccurrence(seriesId: string, n: number): void {
+    const id = this.occurrence(seriesId, n);
+    this.exceptions.set(id, { version: 1, updated: Date.now() });
+    this.log.push(id);
+  }
+  occurrence(seriesId: string, n: number): string {
+    return [...this.former.get(seriesId)!.keys()][n];
+  }
+  // guides/sync: "Sometimes sync tokens are invalidated by the server".
+  endTokens(): void {
+    this.oldestToken = this.log.length + 1;
+    this.log.push("");
+  }
+
+  // --- What it answers.
+
+  readonly fetch = async (input: string | URL | Request, init: RequestInit = {}): Promise<Response> => {
+    const asked: Asked = { method: init.method ?? "GET", url: new URL(String(input)), headers: new Headers(init.headers), body: init.body, redirect: init.redirect, signal: init.signal };
+    this.asked.push(asked);
+    // As Convex says it, with the whole address.
+    const failed = () => new TypeError(`fetch to ${asked.url.href} failed`);
+    const stopped = new Promise<never>((_, reject) => init.signal?.addEventListener("abort", () => reject(failed())));
+    stopped.catch(() => {});
+    try {
+      return await Promise.race([Promise.resolve(this.instead?.(asked)).then((own) => own ?? this.answerTo(asked)), stopped]);
+    } catch (err) {
+      if (err instanceof Refused) return err.response;
+      throw err instanceof TypeError ? failed() : err;
+    }
+  };
+
+  private answerTo({ method, url, headers }: Asked): Response {
+    const { id: calendarId, role } = this.settings;
+    if (method !== "GET") throw new Refused(405, "httpMethodNotAllowed", "Method Not Allowed");
+    // guides/errors: "Invalid authorization header."
+    if (!this.tokens.has(/^Bearer (\S+)$/.exec(headers.get("Authorization") ?? "")?.[1] ?? "")) throw new Refused(401, "authError", "Invalid Credentials");
+    // guides/errors: 404 "when accessing a calendar that the user can not access".
+    const path = /^\/calendar\/v3\/calendars\/([^/]+)\/events$/.exec(url.pathname);
+    if (url.origin !== ORIGIN || !path || decodeURIComponent(path[1]) !== calendarId || role === "none") throw new Refused(404, "notFound", "Not Found");
+    const query = url.searchParams;
+    for (const name of query.keys()) if (!PARAMETERS.includes(name)) throw new Refused(400, "invalidParameter", `Unknown name ${name}`);
+    const fields = query.get("fields");
+    const page = this.pageOf(query);
+    return answer(200, fields === null ? page : select(page, selectionOf(fields), KNOWN));
+  }
+
+  private pageOf(query: URLSearchParams): Fields {
+    const { timeZone, role } = this.settings;
+    const [timeMin, timeMax, syncToken, pageToken] = ["timeMin", "timeMax", "syncToken", "pageToken"].map((name) => query.get(name));
+    for (const time of [timeMin, timeMax]) if (time !== null && !RFC3339.test(time)) throw new Refused(400, "badRequest", "Bad Request");
+    if (timeMin && timeMax && Date.parse(timeMin) >= Date.parse(timeMax)) throw new Refused(400, "timeRangeEmpty", "The specified time range is empty.", "calendar");
+    // guides/sync: "The response code for list queries containing disallowed
+    // restrictions is 400."
+    if (syncToken !== null && NOT_WITH_A_TOKEN.some((name) => query.has(name))) throw new Refused(400, "badRequest", "Sync token cannot be used with other query restrictions.", "calendar");
+    if (query.get("singleEvents") !== "true" && role !== "freeBusyReader") throw new Error("This made-up Google expands every series");
+    // Beyond the first page: "the exact same list query", and "append the pageToken"
+    // (guides/sync).
+    const base = new URLSearchParams([...query].filter(([name]) => name !== "pageToken")).toString();
+    // Everything but how much to read is to be as it was at first
+    // (v3/reference/events/list).
+    const kept = new URLSearchParams([...query].filter(([name]) => !["pageToken", "syncToken", "timeMin", "timeMax"].includes(name))).toString();
+
+    let list: { ids: string[]; upTo: number; min: number; max: number; from: number; page: number };
+    if (pageToken !== null) {
+      const token = readToken(pageToken, "page");
+      if (token.base !== base) throw new Refused(400, "invalid", "Invalid Value");
+      list = token.list as typeof list;
+    } else {
+      let [min, max] = [timeMin ? Date.parse(timeMin) : -Infinity, timeMax ? Date.parse(timeMax) : Infinity];
+      let since: number | undefined;
+      if (syncToken !== null) {
+        const token = readToken(syncToken, "sync") as { upTo: number; min: number | null; max: number | null; kept: string };
+        // guides/errors: 410 for a sync token that is "no longer valid".
+        if (token.upTo < this.oldestToken) throw new Refused(410, "fullSyncRequired", "Sync token is no longer valid, a full sync is required.", "calendar");
+        if (token.kept !== kept) throw new Error("Not the same parameters as at first: what Google does then, its pages call undefined");
+        since = token.upTo;
+        [min, max] = [token.min ?? -Infinity, token.max ?? Infinity];
+      }
+      const ids = (since === undefined ? this.within(min, max) : this.changedSince(since, min, max)).map(({ id }) => id);
+      list = { ids, upTo: this.log.length, min, max, from: 0, page: 0 };
+    }
+
+    // "By default the value is 250 events. The page size can never be larger than
+    // 2500" (v3/reference/events/list).
+    const most = Math.min(Number(query.get("maxResults") ?? 250), 2500);
+    const { pages } = this.settings;
+    const size = pages.length === 0 ? most : Math.min(most, pages[list.page % pages.length]);
+    const next = list.from + size;
+    const live = new Map(this.live().map((item) => [item.id, item]));
+    const items = list.ids.slice(list.from, next).flatMap((id) => this.itemNow(id, live, syncToken !== null));
+    return {
+      kind: "calendar#events",
+      etag: `"p${this.log.length}"`,
+      summary: "A made-up calendar",
+      updated: new Date(Date.now()).toISOString(),
+      timeZone,
+      accessRole: role,
+      defaultReminders: [],
+      // guides/sync: "the nextSyncToken field is present only on the very last page",
+      // and what is new "while you are paginating" is not missed: it counts from the
+      // first page.
+      ...(next < list.ids.length
+        ? { nextPageToken: writeToken("page", { base, list: { ...list, from: next, page: list.page + 1 } }) }
+        : { nextSyncToken: writeToken("sync", { upTo: list.upTo, min: list.min, max: list.max, kept }) }),
+      items,
+    };
+  }
+
+  // "Lower bound (exclusive) for an event's end time", "upper bound (exclusive) for
+  // an event's start time", and by default "an unspecified, stable order"
+  // (v3/reference/events/list): here by the id read backward.
+  private within(min: number, max: number): Item[] {
+    const backward = (id: string) => [...id].reverse().join("");
+    return this.live()
+      .filter(({ from, to }) => to > min && from < max)
+      .sort((a, b) => (backward(a.id) < backward(b.id) ? -1 : 1));
+  }
+
+  private changedSince(since: number, min: number, max: number): { id: string }[] {
+    const { tokenKeepsWindow, tellsMovedOut, tells } = this.settings;
+    const live = new Map(this.live().map((item) => [item.id, item]));
+    const told = new Set<string>();
+    const tell = (id: string) => {
+      const item = live.get(id);
+      const isOut = item && !(item.to > min && item.from < max);
+      if (!isOut || !tokenKeepsWindow || tellsMovedOut) told.add(id);
+    };
+    for (const id of new Set(this.log.slice(since))) {
+      const series = this.former.get(id);
+      if (!series) {
+        if (id) tell(id);
+        continue;
+      }
+      const isDeleted = !this.events.has(id);
+      if (isDeleted && tells === "series") told.add(id);
+      for (const instance of series.keys()) {
+        const item = live.get(instance);
+        // An occurrence of a changed series that was never in the time asked for has
+        // not moved out of it.
+        if (item && (!tokenKeepsWindow || (item.to > min && item.from < max))) told.add(instance);
+        if (!item && tells === "occurrences") told.add(instance);
+      }
+    }
+    return [...told].map((id) => ({ id }));
+  }
+
+  // The item for an id as it is at this moment. One that is gone is told in a read
+  // of changes: "Deleted events are only guaranteed to have the id field populated",
+  // and an occurrence of a series that goes on "the id, recurringEventId and
+  // originalStartTime" (v3/reference/events, status).
+  private itemNow(id: string, live: Map<string, Item>, ofChanges: boolean): Fields[] {
+    const item = live.get(id);
+    if (item) return [this.asSeen(item.resource)];
+    if (!ofChanges) return [];
+    const series = [...this.former].find(([, instances]) => instances.has(id));
+    if (!series || !this.events.has(series[0])) return [{ id, status: "cancelled" }];
+    return [{ id, status: "cancelled", recurringEventId: series[0], originalStartTime: series[1].get(id) }];
+  }
+
+  // v3/reference/events/list, accessRole: private Events appear to a reader and a
+  // writerWithoutPrivateAccess, "but event details will be hidden". Who sees only
+  // free and busy sees no details of any (concepts/sharing).
+  private asSeen(resource: Fields): Fields {
+    const { role } = this.settings;
+    const isPrivate = resource.visibility === "private" || resource.visibility === "confidential";
+    // "public": "visible to everyone with at least freeBusyReader access" (the same).
+    const isHidden = (role === "freeBusyReader" && resource.visibility !== "public") || (isPrivate && (role === "reader" || role === "writerWithoutPrivateAccess"));
+    if (!isHidden) return resource;
+    const { kind, etag, id, status, start, end, updated, visibility, recurringEventId, originalStartTime, iCalUID, eventType } = resource;
+    return { kind, etag, id, status, start, end, updated, recurringEventId, originalStartTime, iCalUID, eventType, ...(role !== "freeBusyReader" && { visibility }) };
+  }
+
+  // --- Its Events, each series as its occurrences ("singleEvents": "expand recurring
+  // events into instances", v3/reference/events/list).
+
+  private live(): Item[] {
+    return [...this.events.values()].flatMap((stored) => {
+      if (!stored.fields.recurrence) return [this.itemOf(stored.id, stored.fields, stored.version, stored.updated)];
+      return this.instancesOf(stored).flatMap(({ id, fields }) => {
+        const exception = this.exceptions.get(id);
+        if (exception && !exception.fields) return [];
+        return [this.itemOf(id, { ...fields, ...exception?.fields }, stored.version * 1000 + (exception?.version ?? 0), Math.max(stored.updated, exception?.updated ?? 0))];
+      });
+    });
+  }
+
+  private remember(id: string): void {
+    const stored = this.events.get(id);
+    if (!stored?.fields.recurrence) return;
+    const former = this.former.get(id) ?? new Map<string, Time>();
+    for (const { id: instance, fields } of this.instancesOf(stored)) former.set(instance, timeOf(fields, "originalStartTime"));
+    this.former.set(id, former);
+  }
+
+  // concepts/events-calendars: here only RRULE:FREQ=DAILY, WEEKLY or YEARLY, with a
+  // COUNT, and no yearly one on February 29.
+  // guides/recurringevents: an instance has recurringEventId and originalStartTime,
+  // and no recurrence. Its id is "opaque" (v3/reference/events).
+  private instancesOf({ id, fields }: Stored): { id: string; fields: Fields }[] {
+    const rule = /^RRULE:FREQ=(DAILY|WEEKLY|YEARLY);COUNT=(\d+)$/.exec((fields.recurrence as string[])[0])!;
+    const { recurrence: _, ...own } = fields;
+    const [start, end] = [timeOf(fields, "start"), timeOf(fields, "end")];
+    const nth = (date: string, n: number) => (rule[1] === "YEARLY" ? `${Number(date.slice(0, 4)) + n}${date.slice(4)}` : addDays(date, n * (rule[1] === "DAILY" ? 1 : 7)));
+    const later = (time: Time, n: number): Time => {
+      if (time.date) return { date: nth(time.date, n) };
+      const wall = wallOf(Date.parse(time.dateTime!), time.timeZone!);
+      return { ...time, dateTime: new Date(moment(nth(wall.slice(0, 10), n) + wall.slice(10), time.timeZone!)).toISOString() };
+    };
+    return Array.from({ length: Number(rule[2]) }, (_, n) => {
+      const original = later(start, n);
+      const key = (original.date ?? original.dateTime!.slice(0, 19) + "Z").replace(/[-:]/g, "");
+      return { id: `${id}_${key}`, fields: { ...own, start: original, end: later(end, n), recurringEventId: id, originalStartTime: this.shown(original), iCalUID: own.iCalUID ?? `${id}@calendar.example.com` } };
+    });
+  }
+
+  // v3/reference/events: a time has an offset, or names its zone; timeZone of a list
+  // is "the time zone used in the response", which is the calendar's by default.
+  private shown(time: Time): Time {
+    if (!time.dateTime) return time;
+    const at = Date.parse(time.dateTime);
+    if (Number.isNaN(at)) return time;
+    const { timeZone } = this.settings;
+    return { dateTime: wallOf(at, timeZone) + offsetOf(at, timeZone), ...(time.timeZone && { timeZone: time.timeZone }) };
+  }
+
+  private itemOf(id: string, fields: Fields, version: number, updated: number): Item {
+    const { timeZone } = this.settings;
+    const [start, end] = [timeOf(fields, "start"), timeOf(fields, "end")];
+    const at = (time: Time) => (time.date ? moment(`${time.date}T00:00:00`, timeZone) : Date.parse(time.dateTime!));
+    const resource = {
+      kind: "calendar#event",
+      etag: `"${version}"`,
+      id,
+      status: "confirmed",
+      // As in the answer that guides/recurringevents shows.
+      htmlLink: `https://www.google.com/calendar/event?eid=${id}`,
+      created: "2026-01-01T00:00:00.000Z",
+      updated: new Date(updated).toISOString(),
+      creator: { email: "robin@example.com" },
+      organizer: { email: this.settings.id, displayName: "A made-up calendar", self: true },
+      iCalUID: `${id}@calendar.example.com`,
+      sequence: 0,
+      reminders: { useDefault: true },
+      // guides/event-types: "All events are returned with an eventType."
+      eventType: "default",
+      ...fields,
+      start: this.shown(start),
+      end: this.shown(end),
+    };
+    return { id, resource, from: at(start), to: at(end) };
+  }
+}
+
+// Opaque to a client. Infinity becomes null on the way.
+const writeToken = (kind: string, value: object) => btoa(JSON.stringify({ kind, ...value }));
+function readToken(text: string, kind: string): Fields {
+  try {
+    const token = JSON.parse(atob(text)) as Fields;
+    if (token.kind === kind) return token;
+  } catch {
+    // Not one of its own.
+  }
+  throw new Refused(400, "invalid", "Invalid Value");
+}

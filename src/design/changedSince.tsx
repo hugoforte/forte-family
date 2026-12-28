@@ -1,17 +1,19 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
-// What the forms that change a Chore, a Reward, a Workout, a Program, an
-// Observation, a Visit or a Medication share when the record is changed
-// elsewhere (by another Member, an Agent, or the same Member on another device)
-// while one is open. The backend refuses a save of a version that is no longer
-// the record's. So the form holds the record as it opened, says when the live
-// one is no longer that, and starts again from the live one when the Member asks.
+// What the forms that change a Chore, a Reward, a Task, an Item, a Recipe, a Note, a
+// Project, a Project Template, a Workout, a Program, an Observation, a Visit, a
+// Medication, a report, an Agenda Item, the day of the Family Meeting or a line of one share when
+// the record is changed elsewhere (by another Member, an Agent, or the same Member
+// on another device) while one is open. The backend refuses a save of a version
+// that is no longer the record's. So the form holds the record as it opened, says
+// when the live one is no longer that, and starts again from the live one when the
+// Member asks.
 
 // One edit: the record as the form opened with it, the record as it is now,
 // and how often the form was started again from that (loads). Key the form by
 // loads, so each load starts it afresh.
 export type Editing<T> = { opened: T; now: T; loads: number; load: () => void };
-type What = "Chore" | "Reward" | "Workout" | "Program" | "Observation" | "Visit" | "Medication";
+type What = "Chore" | "Reward" | "Task" | "Item" | "Recipe" | "Note" | "Project" | "template" | "Workout" | "Program" | "Observation" | "Visit" | "Medication" | "report" | "list of values" | "Agenda Item" | "day of the Meeting" | "line";
 
 // What came of a form that has closed, or of a field that saves at once: saved,
 // or lost with what was typed.
@@ -23,7 +25,7 @@ export type Notify = (message: Message) => void;
 // takes the focus, which brings it into view, unless the Member is in another
 // field. With takesFocus every message does, for a page on which what was
 // pressed may go with any of them.
-export function PageMessage({ message, takesFocus = false }: { message: Message | null; takesFocus?: boolean }) {
+export function PageMessage({ message, role = "status", takesFocus = false }: { message: Message | null; role?: "status" | "alert"; takesFocus?: boolean }) {
   const ref = useRef<HTMLParagraphElement>(null);
   const lost = typeof message === "object" && message !== null;
   useEffect(() => {
@@ -31,7 +33,7 @@ export function PageMessage({ message, takesFocus = false }: { message: Message 
   }, [message, lost, takesFocus]);
   if (!message) return null;
   return (
-    <p ref={ref} role="status" tabIndex={-1} className={`form-msg status-msg ${lost ? "lost-msg" : ""}`}>
+    <p ref={ref} role={role} tabIndex={-1} className={`form-msg status-msg ${lost ? "lost-msg" : ""}`}>
       {typeof message === "string" ? message : message.lost}
     </p>
   );
@@ -64,7 +66,7 @@ export function useEditing<T extends { title: string }>(what: What, now: T, noti
 // because all of it went (another Member's was picked, the list loads anew)
 // says nothing of its record, which is still there. A layout effect, since
 // those of one update all run before a form's own effect says it was lost.
-export function useNotifyWhileShown(notify: Notify, shown = true): Notify {
+export function useNotifyWhileShown<At extends unknown[]>(notify: (message: Message, ...at: At) => void, shown = true): (message: Message, ...at: At) => void {
   const isShown = useRef(shown);
   useLayoutEffect(() => {
     isShown.current = shown;
@@ -72,20 +74,22 @@ export function useNotifyWhileShown(notify: Notify, shown = true): Notify {
       isShown.current = false;
     };
   }, [shown]);
-  return (message) => {
-    if (isShown.current || typeof message === "string") notify(message);
+  return (message, ...at) => {
+    if (isShown.current || typeof message === "string") notify(message, ...at);
   };
 }
 
 // What stands between the Member and a save, just above Save: that the record
 // was changed, with the record as it is now (children), or else the save's
 // error. While a save runs, the live record may already be the one it wrote,
-// so a change counts only once the save has answered.
+// so a change counts only once the save has answered. `loses` says what becomes of
+// what was typed, for a form that keeps a part of it.
 export function SaveProblem({
   what,
   changed,
   pending,
   error,
+  loses = "Loading the current version replaces what you typed here.",
   onLoad,
   children,
 }: {
@@ -93,6 +97,7 @@ export function SaveProblem({
   changed: boolean;
   pending: boolean;
   error: string | null;
+  loses?: string;
   onLoad?: () => void;
   children: ReactNode;
 }) {
@@ -101,7 +106,7 @@ export function SaveProblem({
   return (
     <div className="card warn">
       <p role="alert" className="meta">
-        <strong className="row-title">This {what} was changed while you were editing it.</strong> Your changes are not saved. Loading the current version replaces what you typed here.
+        <strong className="row-title">This {what} was changed while you were editing it.</strong> Your changes are not saved. {loses}
       </p>
       <div role="group" aria-labelledby={nowId} className="card compact">
         <p id={nowId} className="legend">
@@ -119,12 +124,12 @@ export function SaveProblem({
 // Tops a form started again from the current version. It takes the focus,
 // since the button that loaded it is gone. It hides, and stays, while the
 // record has changed once more, so it never takes the focus again.
-export function LoadedCurrent({ changed }: { changed: boolean }) {
+export function LoadedCurrent({ changed, children = "This is the current version. Make your changes again, then save." }: { changed: boolean; children?: ReactNode }) {
   const ref = useRef<HTMLParagraphElement>(null);
   useEffect(() => ref.current?.focus(), []);
   return (
     <p ref={ref} tabIndex={-1} hidden={changed} className="form-msg status-msg">
-      This is the current version. Make your changes again, then save.
+      {children}
     </p>
   );
 }

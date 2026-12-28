@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo } from "react";
 import { Link, NavLink } from "react-router-dom";
-import { useConvexConnectionState, useQueries, useQuery, type RequestForQueries } from "convex/react";
+import { useConvexConnectionState, useQueries, type RequestForQueries } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
@@ -23,7 +23,7 @@ export const HEALTH = { to: "/health", icon: "health", name: "Health", about: "W
 export function HealthNav({ whose }: { whose: string }) {
   const state = { whose };
   return (
-    <nav aria-label="Pages of Health" className="seg seg-four">
+    <nav aria-label="Pages of Health" className="seg seg-pages">
       <NavLink to="/health" end state={state}>
         Overview
       </NavLink>
@@ -36,14 +36,11 @@ export function HealthNav({ whose }: { whose: string }) {
       <NavLink to="/health/medications" state={state}>
         Medications
       </NavLink>
+      <NavLink to="/health/reports" state={state}>
+        Reports
+      </NavLink>
     </nav>
   );
-}
-
-// Whether the way to Health is shown: not to a Member whose Access to it is
-// Off, and not until that is known.
-export function useHasHealth(): boolean {
-  return (useQuery(api.health.people, {}) ?? []).length > 0;
 }
 
 // A value as large as what matters on its card.
@@ -127,15 +124,21 @@ export function Alerts({ title, recent, reader, unit, toTrends }: { title: strin
   );
 }
 
-// Said while the device has no connection. A change made then is kept by this
-// page, neither saved nor refused, and sent once there is one.
-export function NoConnection({ saving = false }: { saving?: boolean }) {
+// Whether the device lost its connection, and not while the app connects for the
+// first time.
+export function useIsLost(): boolean {
   const { isWebSocketConnected, connectionRetries } = useConvexConnectionState();
-  // Not while the app connects for the first time.
-  if (isWebSocketConnected || connectionRetries === 0) return null;
+  return !isWebSocketConnected && connectionRetries > 0;
+}
+
+// Said while the device has no connection. A change made then is kept by this
+// page, neither saved nor refused, and sent once there is one. `saving` in
+// words where "saved" is not what waits.
+export function NoConnection({ saving = false }: { saving?: boolean | string }) {
+  if (!useIsLost()) return null;
   return (
     <p role="status" className="form-msg status-msg lost-msg">
-      {saving ? "No connection. This is saved as soon as there is one: keep this page open." : "No connection. What you see here may be out of date."}
+      {typeof saving === "string" ? saving : saving ? "No connection. This is saved as soon as there is one: keep this page open." : "No connection. What you see here may be out of date."}
     </p>
   );
 }

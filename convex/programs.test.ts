@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import type { Caller } from "./lib/access";
+import { programWorkoutMoved } from "./lib/programs";
 import { applyOrPropose } from "./lib/proposals";
 import { KG_PER_LB } from "./lib/trainingRules";
 import { familyWithParentAndChild, newTest } from "./test.setup";
@@ -322,6 +323,37 @@ describe("Programs", () => {
     );
     expect(since.length).toBeLessThanOrEqual(1000);
     expect(since.length).toBeGreaterThanOrEqual(20);
+  });
+
+  it("read no other Workout when one that was in the Program changes or goes, and carry forward when one more is in it", async () => {
+    const { t, asChild, childId } = await setup();
+    await asChild.mutation(api.programs.start, { memberId: childId, programId: "stronglifts", unit: "lb" });
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 101; i++) {
+        const s = session(childId, i % 2 === 0 ? "A" : "B", { squat: 45, bench: 45, row: 65, press: 45, deadlift: 95 }, NOW + (i + 1) * MINUTE, 4);
+        await ctx.db.insert("workouts", { ...s, exercises: s.exercises.map((e) => ({ ...e, name: e.exerciseId })), version: 1 });
+      }
+    });
+    clock = NOW + 200 * MINUTE;
+    vi.setSystemTime(clock);
+    await asChild.mutation(api.workouts.add, { memberId: childId, at: tick(), title: "Run", exercises: [] });
+    const PROGRAM = "stronglifts";
+    const read = async (was: string | undefined, is: string | undefined) =>
+      await t.run(async (ctx) => {
+        await programWorkoutMoved(ctx, childId, was, is);
+        return (await ctx.meta.getTransactionMetrics()).bytesRead.used;
+      });
+    const enrollment = async () => await t.run(async (ctx) => (await ctx.db.query("enrollments").collect())[0]);
+    const { since, version } = await enrollment();
+    expect(await read(PROGRAM, PROGRAM)).toBeLessThan(5_000);
+    expect(await read(PROGRAM, undefined)).toBeLessThan(5_000);
+    expect(await enrollment()).toMatchObject({ since, version: version + 2 });
+    // The run becomes one of the Program: one more.
+    const [run] = await t.run(async (ctx) => (await ctx.db.query("workouts").collect()).filter(({ title }) => title === "Run"));
+    await asChild.mutation(api.workouts.edit, { memberId: childId, workoutId: run._id, version: run.version, at: run.at, title: "Run", exercises: [], program: { id: PROGRAM, workoutKey: "A" } });
+    const carried = await enrollment();
+    expect(carried.since).toBeGreaterThan(since);
+    expect(carried.version).toBe(version + 3);
   });
 
   it("carry forward to the same weights and next workout as replaying every Workout, past one that does not count", async () => {

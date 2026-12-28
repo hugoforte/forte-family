@@ -7,6 +7,7 @@ import { ConvexProviderWithAuthKit } from "@convex-dev/workos";
 import App from "./App";
 import { MemberSession } from "./MemberSession";
 import { useSession } from "./lib/endedSession";
+import { logCaught } from "./lib/errors";
 import "./index.css";
 
 const convexUrl = import.meta.env.VITE_CONVEX_URL;
@@ -16,7 +17,7 @@ if (!workosClientId) throw new Error("Missing VITE_WORKOS_CLIENT_ID");
 
 const convex = new ConvexReactClient(convexUrl);
 
-createRoot(document.getElementById("root")!).render(
+createRoot(document.getElementById("root")!, { onCaughtError: import.meta.env.DEV ? undefined : logCaught }).render(
   <StrictMode>
     <MemberSession clientId={workosClientId}>
       <ConvexProviderWithAuthKit client={convex} useAuth={useSession}>

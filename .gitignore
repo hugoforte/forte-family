@@ -1,5 +1,6 @@
 node_modules/
 dist/
+*.tsbuildinfo
 .vite/
 .env.local
 .env
@@ -9,6 +10,7 @@ dist/
 playwright-report/
 test-results/
 .auth/
+.twin/
 # Backups and restores: a decrypted export holds a Family's data unencrypted.
 *.zip
 *.zip.age

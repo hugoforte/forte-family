@@ -19,7 +19,9 @@ import {
 } from "../../convex/lib/trainingRules";
 import { LoadedCurrent, PageMessage, SaveProblem, useEditing, useNotifyWhileShown, type Editing, type Message, type Notify } from "../design/changedSince";
 import { Empty } from "../design/Empty";
+import { NamesLost, UnnamedOption, useMembers } from "../design/familyNames";
 import { ShowErrorMessage } from "../design/notices";
+import { useOutcome, withOutcome } from "../design/outcome";
 import { TrainingNav } from "../design/trainingUi";
 import { userMessage } from "../lib/errors";
 import { typedNumber } from "../lib/numbers";
@@ -32,7 +34,7 @@ type StoredSet = Workout["exercises"][number]["sets"][number];
 // A new Workout started from a Program's next workout.
 export type Prefill = Pick<Workout, "memberId" | "title" | "exercises"> & { program: NonNullable<Workout["program"]> };
 type Exercise = FunctionReturnType<typeof api.exercises.catalog>["exercises"][number];
-type Member = FunctionReturnType<typeof api.members.list>[number];
+type Names = ReturnType<typeof useMembers>;
 type Outcome = { status: "applied" } | { status: "proposed" } | { status: "unchanged" };
 
 const PROPOSED = "Sent to a Parent as a Proposal.";
@@ -55,7 +57,7 @@ export function Training({ viewer }: { viewer: Doc<"members"> }) {
 }
 
 function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
-  const members = useQuery(api.members.list, {});
+  const { members, isLost } = useMembers();
   const catalog = useQuery(api.exercises.catalog, {});
   const setUnit = useMutation(api.workouts.setWeightUnit);
   const [whose, setWhose] = useState<string>(viewer._id);
@@ -63,7 +65,11 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
   // Home hands over with its link (state.log).
   const carried = useLocation().state as { log?: Prefill } | null;
   const [logging, setLogging] = useState<false | { prefill?: Prefill }>(carried?.log ? { prefill: carried.log } : false);
-  const [message, setMessage] = useState<Message | null>(null);
+  // One at a time: at its row, or at the top when it is of no row that is shown.
+  const { outcome, isBusy, say, clear, run } = useOutcome();
+  const atTop: Notify = (message) => say({ list: "the page", at: 0 }, message);
+  const listed = `Workouts ${whose}`;
+  const top = outcome && outcome.list !== listed ? outcome : null;
   const unit: WeightUnit = viewer.weightUnit ?? "kg";
 
   // Taken over once: the browser keeps it for a reload or a step back, which
@@ -73,12 +79,12 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
     if (carried) void navigate(".", { replace: true, state: null });
   }, [carried, navigate]);
 
-  if (!members || !catalog) return null;
+  if (!catalog) return null;
   const memberId = whose === "" ? undefined : (whose as Id<"members">);
 
   return (
     <>
-      <PageMessage message={message} />
+      <PageMessage key={top?.nth} message={top?.message ?? null} role={top?.role} takesFocus />
       <div className="columns">
         <div className="col">
           {logging ? (
@@ -86,14 +92,14 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
               <h2>Log a Workout</h2>
               <WorkoutForm
                 viewer={viewer}
-                members={members}
+                names={{ members, isLost }}
                 catalog={catalog.exercises}
                 unit={unit}
                 prefill={logging.prefill}
                 onCancel={() => setLogging(false)}
                 onSaved={(text) => {
                   setLogging(false);
-                  setMessage(text);
+                  atTop(text);
                 }}
               />
             </div>
@@ -102,7 +108,7 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
               type="button"
               className="btn btn-primary btn-block"
               onClick={() => {
-                setMessage(null);
+                clear();
                 setLogging({});
               }}
             >
@@ -116,9 +122,9 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
               memberId={memberId ?? viewer._id}
               own={(memberId ?? viewer._id) === viewer._id}
               unit={unit}
-              notify={setMessage}
+              notify={atTop}
               onLog={(prefill) => {
-                setMessage(null);
+                clear();
                 setLogging({ prefill });
               }}
             />
@@ -129,13 +135,16 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
           <div className="field-row items-end">
             <label className="field">
               <span>Whose Workouts</span>
-              <select value={whose} onChange={(e) => setWhose(e.target.value)} className="select">
+              <select
+                value={whose}
+                onChange={(e) => {
+                  clear();
+                  setWhose(e.target.value);
+                }}
+                className="select"
+              >
                 <option value="">Everyone's</option>
-                {members.map((m) => (
-                  <option key={m._id} value={m._id}>
-                    {m._id === viewer._id ? "Mine" : m.name}
-                  </option>
-                ))}
+                <MemberOptions viewer={viewer} chosen={whose} members={members} isLost={isLost} />
               </select>
             </label>
             <label className="field narrow w-28">
@@ -143,8 +152,8 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
               <select
                 value={unit}
                 onChange={(e) => {
-                  setMessage(null);
-                  setUnit({ unit: e.target.value as WeightUnit }).catch((err: unknown) => setMessage({ lost: userMessage(err) }));
+                  clear();
+                  setUnit({ unit: e.target.value as WeightUnit }).catch((err: unknown) => atTop({ lost: userMessage(err) }));
                 }}
                 className="select"
               >
@@ -154,9 +163,11 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
             </label>
           </div>
 
+          {isLost && !logging && <NamesLost />}
+
           <div className="section gap-3">
             <h2>History</h2>
-            <History key={whose} memberId={memberId} viewer={viewer} members={members} catalog={catalog.exercises} unit={unit} notify={setMessage} />
+            <History key={whose} listed={listed} memberId={memberId} viewer={viewer} catalog={catalog.exercises} unit={unit} outcome={outcome} isBusy={isBusy} say={say} run={run} />
           </div>
         </div>
       </div>
@@ -164,34 +175,56 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
   );
 }
 
-// The Workouts, newest first, a page more each time the Member asks.
-function History({
-  memberId,
-  viewer,
-  members,
-  catalog,
-  unit,
-  notify,
-}: {
-  memberId: Id<"members"> | undefined;
-  viewer: Doc<"members">;
-  members: Member[];
-  catalog: Exercise[];
-  unit: WeightUnit;
-  notify: Notify;
-}) {
-  const { results, status, loadMore } = usePaginatedQuery(api.workouts.list, { memberId }, { initialNumItems: WORKOUTS_PAGE });
-  const notifyWhileShown = useNotifyWhileShown(notify, status !== "LoadingFirstPage");
-  if (status === "LoadingFirstPage") return null;
-  if (results.length === 0) return <Empty icon="training">No Workouts yet.</Empty>;
+// Whose it is, in a list to choose from: one's own is there always, and so is whoever is
+// chosen, with a name or without.
+function MemberOptions({ viewer, chosen, members, isLost }: { viewer: Doc<"members">; chosen: string } & Names) {
+  const others = members?.filter(({ _id }) => _id !== viewer._id) ?? [];
+  const isNamed = chosen === "" || chosen === viewer._id || others.some(({ _id }) => _id === chosen);
   return (
     <>
+      <option value={viewer._id}>Mine</option>
+      {others.map((m) => (
+        <option key={m._id} value={m._id}>
+          {m.name}
+        </option>
+      ))}
+      {!isNamed && <UnnamedOption id={chosen} isLost={isLost} isGone={members !== undefined} />}
+    </>
+  );
+}
+
+// The Workouts, newest first, a page more each time the Member asks, with what came of the
+// last press at its row. `listed` says whose these are.
+function History({
+  listed,
+  memberId,
+  viewer,
+  catalog,
+  unit,
+  outcome,
+  isBusy,
+  say,
+  run,
+}: {
+  listed: string;
+  memberId: Id<"members"> | undefined;
+  viewer: Doc<"members">;
+  catalog: Exercise[];
+  unit: WeightUnit;
+} & Pick<ReturnType<typeof useOutcome>, "outcome" | "isBusy" | "say" | "run">) {
+  const { results, status, loadMore } = usePaginatedQuery(api.workouts.list, { memberId }, { initialNumItems: WORKOUTS_PAGE });
+  const sayWhileShown = useNotifyWhileShown((message, at: number) => say({ list: listed, at }, message), status !== "LoadingFirstPage");
+  if (status === "LoadingFirstPage") return null;
+  const rows = results.map((w, at) => (
+    <li key={w._id} className="card">
+      <WorkoutItem w={w} viewer={viewer} catalog={catalog} unit={unit} isBusy={isBusy} run={(press) => void run({ list: listed, at }, press)} notify={(message) => sayWhileShown(message, at)} />
+    </li>
+  ));
+  return (
+    <>
+      {rows.length === 0 && <Empty icon="training">No Workouts yet.</Empty>}
       <ul aria-label="Workouts" className="cards">
-        {results.map((w) => (
-          <li key={w._id} className="card">
-            <WorkoutItem w={w} viewer={viewer} members={members} catalog={catalog} unit={unit} notify={notifyWhileShown} />
-          </li>
-        ))}
+        {withOutcome(listed, rows, outcome)}
       </ul>
       {status === "CanLoadMore" && (
         <button type="button" className="btn btn-secondary btn-block" onClick={() => loadMore(WORKOUTS_PAGE)}>
@@ -226,29 +259,28 @@ function WorkoutText({ w, unit }: { w: Workout; unit: WeightUnit }) {
 function WorkoutItem({
   w,
   viewer,
-  members,
   catalog,
   unit,
+  isBusy,
+  run,
   notify,
 }: {
   w: Workout;
   viewer: Doc<"members">;
-  members: Member[];
   catalog: Exercise[];
   unit: WeightUnit;
+  isBusy: boolean;
+  run: (press: () => Promise<Message>) => void;
   notify: Notify;
 }) {
   const remove = useMutation(api.workouts.remove);
   const { editing, edit, stop } = useEditing("Workout", w, notify);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
 
   if (editing) {
     return (
       <WorkoutForm
         key={editing.loads}
         viewer={viewer}
-        members={members}
         catalog={catalog}
         unit={unit}
         editing={editing}
@@ -263,23 +295,20 @@ function WorkoutItem({
   return (
     <>
       <WorkoutText w={w} unit={unit} />
-      {error && <p role="alert" className="form-msg alert-msg">{error}</p>}
       <div className="btn-row">
-        <button type="button" disabled={busy} className="btn btn-secondary" onClick={edit}>
+        <button type="button" aria-disabled={isBusy} className="btn btn-secondary" onClick={() => !isBusy && edit()}>
           Edit
         </button>
         <button
           type="button"
-          disabled={busy}
+          aria-disabled={isBusy}
           className="btn btn-secondary"
           onClick={() => {
-            if (!window.confirm(`Delete the Workout ${w.title}?`)) return;
-            setBusy(true);
-            setError(null);
-            remove({ memberId: w.memberId, workoutId: w._id, version: w.version })
-              .then((result) => notify(result.status === "proposed" ? PROPOSED : `${w.title} was deleted.`))
-              .catch((err: unknown) => setError(userMessage(err)))
-              .finally(() => setBusy(false));
+            if (isBusy || !window.confirm(`Delete the Workout ${w.title}?`)) return;
+            run(async () => {
+              const { status } = await remove({ memberId: w.memberId, workoutId: w._id, version: w.version });
+              return status === "proposed" ? PROPOSED : `${w.title} was deleted.`;
+            });
           }}
         >
           Delete
@@ -358,9 +387,10 @@ function fromDraft(e: ExerciseDraft, type: ExerciseType, unit: WeightUnit) {
   };
 }
 
+// `names` for a new one, which can be somebody else's; one that is there stays whose it is.
 function WorkoutForm({
   viewer,
-  members,
+  names,
   catalog,
   unit: unitNow,
   editing,
@@ -369,7 +399,7 @@ function WorkoutForm({
   onCancel,
 }: {
   viewer: Doc<"members">;
-  members: Member[];
+  names?: Names;
   catalog: Exercise[];
   unit: WeightUnit;
   editing?: Editing<Workout>;
@@ -451,18 +481,16 @@ function WorkoutForm({
           <option key={e.id} value={e.name} />
         ))}
       </datalist>
-      {!initial && members.length > 1 && (
+      {/* Not for one who is alone in the Family, unless it is not their own. */}
+      {names && (names.members?.length !== 1 || memberId !== viewer._id) && (
         <label className="field">
           <span>Whose</span>
           <select value={memberId} onChange={(e) => setMemberId(e.target.value)} disabled={pending} className="select">
-            {members.map((m) => (
-              <option key={m._id} value={m._id}>
-                {m._id === viewer._id ? "Mine" : m.name}
-              </option>
-            ))}
+            <MemberOptions viewer={viewer} chosen={memberId} {...names} />
           </select>
         </label>
       )}
+      {names?.isLost && <NamesLost />}
       <label className="field">
         <span>Workout</span>
         <input required maxLength={100} value={title} onChange={(e) => setTitle(e.target.value)} readOnly={pending} placeholder="Leg day" className="input" />

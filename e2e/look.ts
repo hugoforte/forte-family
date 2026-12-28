@@ -34,8 +34,8 @@ export async function watchLook(page: Page): Promise<void> {
 // Every frame since the page was opened had the one look.
 export async function expectOneLook(page: Page, mode: "light" | "dark", theme: keyof typeof PAGE = "sticker-chart"): Promise<void> {
   // The development server adds the styles with the script, so it has no first
-  // paint to check.
-  test.skip((await page.locator('link[rel="stylesheet"]').count()) === 0, "This is not a build");
+  // paint to check. CI tests builds only, so there it always runs.
+  test.skip(!process.env.CI && (await page.locator('link[rel="stylesheet"]').count()) === 0, "This is not a build");
   const looks = await page.evaluate(() => (window as unknown as { looks: Look[] }).looks);
   expect(looks.length, "frames painted").toBeGreaterThan(5);
   expect([...new Set(looks.map((look) => `${look.mode} ${look.page}`))]).toEqual([`${mode} ${PAGE[theme][mode]}`]);

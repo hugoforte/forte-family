@@ -9,17 +9,28 @@ import type { WeightUnit } from "../../convex/lib/trainingRules";
 import { useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { kindName, valueText } from "../lib/health";
-import { formatWhenInYears } from "../lib/time";
-import { changedInMedication } from "../lib/medications";
+import { formatDate, formatWhenInYears } from "../lib/time";
+import { changedInMedication, correctionsOf, dueText, statusWord, whoText } from "../lib/medications";
+import { changedInDocument } from "../lib/documents";
 import { changedParts } from "../lib/visits";
+import { countText } from "../lib/reportValues";
+import { CANNOT_UNSEE, namesText } from "../lib/sharing";
+import { DocumentText } from "./DocumentText";
+import { FileView, useKeptFile } from "./FileView";
 import { MedicationText } from "./MedicationText";
+import { ValuesChange } from "./ReportValueText";
+import { GoesAlong, SeenText } from "./SeenText";
 import { VisitText } from "./VisitText";
 
 type OfObservation = NonNullable<FunctionReturnType<typeof api.health.proposed>>;
 type OfVisit = NonNullable<FunctionReturnType<typeof api.health.proposedVisit>>;
 type OfMedication = NonNullable<FunctionReturnType<typeof api.health.proposedMedication>>;
+type OfDose = NonNullable<FunctionReturnType<typeof api.health.proposedDose>>;
+type OfDocument = NonNullable<FunctionReturnType<typeof api.health.proposedDocument>>;
+type OfValues = NonNullable<FunctionReturnType<typeof api.health.proposedValues>>;
+type OfShare = NonNullable<FunctionReturnType<typeof api.health.proposedShare>>;
 
-const isAbout = (what: "visit" | "medication", kind: string) => kind.startsWith(`${what}.`);
+const isAbout = (what: "visit" | "medication" | "dose" | "document" | "values" | "share", kind: string) => kind.startsWith(`${what}.`);
 
 // What a Parent decides about a Child's Health. The Proposal's own words name
 // the kind of record only, so the record itself is read when the Parent opens
@@ -36,6 +47,8 @@ export function HealthProposal({
   // The kind of change, such as "visit.edit".
   kind: string;
   unit: WeightUnit;
+  // While a decision is on its way. Whoever gives the two functions ignores them then:
+  // a button that is only aria-disabled keeps the focus.
   disabled: boolean;
   onApproveSeen: () => void;
   onDecline: () => void;
@@ -46,9 +59,20 @@ export function HealthProposal({
   const queries = useMemo((): RequestForQueries => {
     if (!open) return {};
     if (isAbout("medication", kind)) return { change: { query: api.health.proposedMedication, args: { proposalId, knowsEvery: true } } };
-    return { change: { query: isAbout("visit", kind) ? api.health.proposedVisit : api.health.proposed, args: { proposalId } } };
+    const query = isAbout("visit", kind)
+      ? api.health.proposedVisit
+      : isAbout("dose", kind)
+        ? api.health.proposedDose
+        : isAbout("document", kind)
+          ? api.health.proposedDocument
+          : isAbout("values", kind)
+            ? api.health.proposedValues
+            : isAbout("share", kind)
+              ? api.health.proposedShare
+              : api.health.proposed;
+    return { change: { query, args: { proposalId } } };
   }, [open, kind, proposalId]);
-  const change = useQueries(queries).change as OfObservation | OfVisit | OfMedication | null | undefined | Error;
+  const change = useQueries(queries).change as OfObservation | OfVisit | OfMedication | OfDose | OfDocument | OfValues | OfShare | null | undefined | Error;
 
   // The button that opened it is gone, so what it opened takes the focus.
   const shown = useRef<HTMLDivElement>(null);
@@ -56,7 +80,10 @@ export function HealthProposal({
     if (open) shown.current?.focus();
   }, [open]);
 
-  const ready = change !== undefined && change !== null && !(change instanceof Error);
+  // A report is seen once its file is, which loads after the words about it.
+  // So are its values: a Parent holds them beside the file.
+  const [isFileSeen, setFileSeen] = useState(false);
+  const ready = change !== undefined && change !== null && !(change instanceof Error) && (isFileSeen || !(isAbout("document", kind) || isAbout("values", kind) || (isAbout("share", kind) && "documentId" in change)));
   if (change instanceof Error && !(change instanceof ConvexError)) console.error("The record of a Proposal could not load:", change);
   return (
     <>
@@ -72,6 +99,14 @@ export function HealthProposal({
             <VisitChange {...(change as OfVisit)} />
           ) : isAbout("medication", kind) ? (
             <MedicationChange {...(change as OfMedication)} isStop={kind === "medication.stop"} />
+          ) : isAbout("dose", kind) ? (
+            <DoseChange {...(change as OfDose)} />
+          ) : isAbout("document", kind) ? (
+            <DocumentChange {...(change as OfDocument)} onSeen={() => setFileSeen(true)} />
+          ) : isAbout("values", kind) ? (
+            <ValuesBesideFile {...(change as OfValues)} onSeen={() => setFileSeen(true)} />
+          ) : isAbout("share", kind) ? (
+            <ShareAsked {...(change as OfShare)} onSeen={() => setFileSeen(true)} />
           ) : (
             <ObservationChange {...(change as OfObservation)} unit={unit} />
           )}
@@ -79,15 +114,15 @@ export function HealthProposal({
       )}
       <div className="btn-row">
         {open ? (
-          <button type="button" disabled={disabled || !ready} onClick={onApproveSeen} className="btn btn-primary">
+          <button type="button" disabled={!ready} aria-disabled={disabled} onClick={onApproveSeen} className="btn btn-primary">
             Approve
           </button>
         ) : (
-          <button type="button" disabled={disabled} onClick={() => setOpen(true)} className="btn btn-primary">
+          <button type="button" aria-disabled={disabled} onClick={() => !disabled && setOpen(true)} className="btn btn-primary">
             See the record
           </button>
         )}
-        <button type="button" disabled={disabled} onClick={onDecline} className="btn btn-secondary">
+        <button type="button" aria-disabled={disabled} onClick={onDecline} className="btn btn-secondary">
           Decline
         </button>
       </div>
@@ -124,6 +159,62 @@ function VisitChange({ now, then }: OfVisit) {
   );
 }
 
+function DocumentChange({ documentId, now, then, values, onSeen }: OfDocument & { onSeen: () => void }) {
+  const today = useNow();
+  const file = useKeptFile(documentId);
+  return (
+    <>
+      {now && then && <p className="meta">Changes {changedInDocument(now, then)}.</p>}
+      <NowAndThen
+        now={now}
+        then={then}
+        gone={values > 0 ? `This would be deleted, with its file and its ${countText(values)}` : "This would be deleted, and its file with it"}
+        text={(document) => <DocumentText document={document} now={today} />}
+      />
+      {now && then && now.at !== then.at && values > 0 && <p className="meta">{values === 1 ? "Its value gets the new date too." : `Its ${countText(values)} get the new date too.`}</p>}
+      <FileView file={file} label="The file" onSeen={onSeen} />
+    </>
+  );
+}
+
+// What would open, and to whom: the same words that the others would read.
+function ShareAsked({ seen, with: withThem, documentId, onSeen }: OfShare & { onSeen: () => void }) {
+  const today = useNow();
+  return (
+    <>
+      <div>
+        <p className="meta">{namesText(withThem)} would see this:</p>
+        <SeenText seen={seen} now={today} />
+      </div>
+      <GoesAlong seen={seen} />
+      <p className="meta">To read, and nothing else. The Child who asks, or a Parent, can stop it at any time, under Sharing in Health. {CANNOT_UNSEE}</p>
+      {documentId !== undefined && <FileOf documentId={documentId} onSeen={onSeen} />}
+    </>
+  );
+}
+const FileOf = ({ documentId, onSeen }: { documentId: string; onSeen: () => void }) => <FileView file={useKeptFile(documentId)} label="The file" onSeen={onSeen} />;
+
+function ValuesBesideFile({ documentId, document, now, then, onSeen }: OfValues & { onSeen: () => void }) {
+  const today = useNow();
+  const file = useKeptFile(documentId);
+  return (
+    <>
+      <div>
+        <p className="meta">The values of this report, as they were typed in. Hold them beside its file before you approve them.</p>
+        <DocumentText document={document} now={today} />
+      </div>
+      <div className="proposed-values">
+        <div className="proposed-beside">
+          <FileView file={file} label="The file" onSeen={onSeen} />
+          <div className="proposed-lines">
+            <ValuesChange now={now} then={then} today={today} isDeciding />
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
 // A Parent also reads when a change would start: Doses of today may follow it.
 function MedicationChange({ now, from, then, starts, isStop }: OfMedication & { isStop: boolean }) {
   const today = useNow();
@@ -143,6 +234,35 @@ function MedicationChange({ now, from, then, starts, isStop }: OfMedication & { 
         text={(medication) => <MedicationText medication={medication} now={today} span={{ from: medication === now ? from : thenFrom }} isChoice={then !== undefined} />}
       />
       {now && then && starts && <p className="meta">{startsText}</p>}
+    </>
+  );
+}
+
+// The mark of one Dose of days ago, which stays whatever the answer is.
+function DoseChange({ name, amount, dueAt, timeZone, dose, then }: OfDose) {
+  const today = useNow();
+  const when = (at: number) => formatWhenInYears(at, today);
+  return (
+    <>
+      <div>
+        <p className="row-title">
+          {name}
+          {amount !== undefined && <span className="meta"> {amount}</span>}
+        </p>
+        <p className="meta">{dueAt === undefined ? `As needed, ${when(dose.at)}` : `Was due ${formatDate(dueAt, today)}, ${dueText({ dueAt, timeZone })}`}</p>
+      </div>
+      <div>
+        <p className="meta">
+          Marked as {statusWord(dose.status)} on {when(dose.at)} by {whoText(dose)}
+        </p>
+        {correctionsOf(dose).map((c) => (
+          <p key={c._id} className="meta">
+            Corrected to {statusWord(c.status)} on {when(c.at)} by {whoText(c)}
+          </p>
+        ))}
+      </div>
+      <p className="row-title">It would be corrected to {statusWord(then)}</p>
+      <p className="meta">What was marked stays in sight beside it, with your name on the correction. No other Dose and no Reminder changes.</p>
     </>
   );
 }

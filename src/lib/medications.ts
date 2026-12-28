@@ -3,8 +3,9 @@
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "../../convex/_generated/api";
 import { CHANGES_FOR, EVERY_DAY, everyText, isAsNeeded, nextDueAt, sameDays, type EveryFew, type MedicationFields, type Schedule } from "../../convex/lib/medicationRules";
+import type { CorrectedStatus } from "../../convex/lib/medications";
 import { atMinutes, dayOf } from "../../convex/lib/repeat";
-import { agoText, dayText, deviceTimeZone, formatWhenInYears, startOfDay } from "./time";
+import { agoText, clockText, dayText, deviceTimeZone, formatWhenInYears, minutesText, sameClock, startOfDay, zoneName } from "./time";
 
 export type Doses = FunctionReturnType<typeof api.health.doses>;
 export type PastDoses = FunctionReturnType<typeof api.health.pastDoses>;
@@ -16,10 +17,6 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
 const and = (words: string[]): string => new Intl.ListFormat("en").format(words);
-
-// "8:05 AM", on the clock of this device or of a time zone.
-export const clockText = (at: number, timeZone?: string): string => new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone });
-const minutesText = (minutes: number): string => clockText(minutes * MINUTE, "UTC");
 
 // "Sun", by its number.
 export const weekdayName = (day: number, weekday: "short" | "long" = "short"): string =>
@@ -69,13 +66,6 @@ export function nextDaysText(schedules: Schedule[], timeZone: string, now: numbe
   return days.length > 0 ? `${days.join(", then ")}${zoneText(timeZone, now)}` : "";
 }
 
-// "New York", from "America/New_York".
-export const zoneName = (timeZone: string): string => timeZone.split("/").pop()!.replace(/_/g, " ");
-
-// Whether two time zones show the same time now and half a year from now, as
-// New York and Detroit do.
-const sameClock = (a: string, b: string, now: number): boolean => [now, now + 182 * 24 * HOUR].every((at) => fullClock(at, a) === fullClock(at, b));
-const fullClock = (at: number, timeZone: string): string => new Date(at).toLocaleString("en-US", { timeZone });
 // " (New York time)", where this device shows another one.
 const zoneText = (timeZone: string, now: number): string => (sameClock(timeZone, deviceTimeZone(), now) ? "" : ` (${zoneName(timeZone)} time)`);
 
@@ -176,6 +166,22 @@ export function daysOf({ scheduled, asNeeded }: Pick<PastDoses, "scheduled" | "a
 // When it was marked, under the heading of a day: the time alone, or the date
 // with it where that was another day.
 export const markedText = (at: number, day: number, now: number): string => (startOfDay(at, 0) === day ? `at ${clockText(at)}` : `on ${formatWhenInYears(at, now)}`);
+
+// --- A mark that a Parent corrected later. ------------------------------------
+
+export const STATUS_WORDS: Record<CorrectedStatus, string> = { taken: "taken", missed: "missed", notTaken: "not taken" };
+export const statusWord = (status: string): string => STATUS_WORDS[status as CorrectedStatus];
+
+// None from a backend of before there were any.
+export const correctionsOf = ({ corrections = [] }: Mark): Mark["corrections"] => corrections;
+
+// What was said of it last: the newest correction, or the mark.
+type Word = Omit<Mark["corrections"][number], "_id"> & { _id: string };
+export const lastWord = (dose: Mark): Word => correctionsOf(dose).at(-1) ?? dose;
+
+// What a wrong one can only have been. One taken as needed was not due, so it
+// was not missed.
+export const correctedTo = (status: string, isDue: boolean): CorrectedStatus => (status !== "taken" ? "taken" : isDue ? "missed" : "notTaken");
 
 // With `first`, as a sentence begins.
 export function whoText({ by }: Pick<Mark, "by">, first = false): string {

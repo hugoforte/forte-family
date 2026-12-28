@@ -16,6 +16,7 @@ import { ALL_CONNECTORS, enabledConnectors } from "./connectors";
 import { ConnectorRefusal, type Connector } from "./connectors/types";
 import { requireAccess, requireMember, requireParent } from "./lib/access";
 import { recordChangeIn } from "./lib/activity";
+import { startDueReads } from "./lib/calendarCopy";
 import { ExerciseFinder, type OutsideExercise } from "./lib/exercises";
 import { bringInWorkouts, type Refusal } from "./lib/outsideWorkouts";
 import { checkSealingKey, seal, unseal } from "./lib/sealing";
@@ -393,7 +394,8 @@ export const dismissRefused = mutation({
 // next poll set now, so a slow or failing one never holds up the rest or
 // runs twice at once. A Connection of a Connector turned off is left as it
 // is, so a deployment without CONNECTORS (a restore drill's) writes nothing.
-// One without its Member's consent is not polled.
+// One without its Member's consent is not polled. The Family's calendars that are
+// due are read on the same run (lib/calendarCopy.ts).
 export const pollDue = internalMutation({
   args: {},
   returns: v.null(),
@@ -409,6 +411,7 @@ export const pollDue = internalMutation({
         if (await consentOf(ctx, c)) await ctx.scheduler.runAfter(0, internal.connections.pollOne, { connectionId: c._id });
       }
     }
+    await startDueReads(ctx);
     return null;
   },
 });

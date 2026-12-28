@@ -4,19 +4,19 @@
 // applyOrPropose. Weights are in kilograms, times in seconds, distances in
 // meters, whatever unit the Member sees in the app.
 import { ConvexError, v } from "convex/values";
-import { internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
-import type { Doc } from "./_generated/dataModel";
-import { agentFor, requireAccess } from "./lib/access";
+import type { Doc, Id } from "./_generated/dataModel";
+import { agentFor, requireAccess, type Caller } from "./lib/access";
 import { customExercises, EXERCISE_TYPES, LIBRARY } from "./lib/exercises";
-import type { McpTool } from "./lib/mcp";
+import type { AgentTool } from "./lib/mcp";
 import { parseArguments, parseIsoTime } from "./lib/mcpArgs";
 import { parseVersion } from "./lib/parse";
 import { PROGRAM_IDS } from "./lib/programRules";
 import { enrollmentOf, nextWorkout, programState } from "./lib/programs";
-import { applyOrPropose } from "./lib/proposals";
+import { applyOrPropose, waitingOf } from "./lib/proposals";
 import { KG_PER_LB } from "./lib/trainingRules";
-import { MAX_EXERCISES, MAX_SETS, parseWorkoutFields, sameWorkout, SET_KINDS, workoutFor } from "./lib/workouts";
+import { isSameBout, MAX_EXERCISES, MAX_SETS, parseWorkoutFields, sameWorkout, SET_KINDS, WORKOUT_KINDS, workoutFor } from "./lib/workouts";
 import { allMembers } from "./members";
 import { PAGE, workoutsNewestFirst } from "./workouts";
 
@@ -46,13 +46,13 @@ const AT_FORMAT = "at is an ISO 8601 time with its offset, such as 2026-12-20T07
 
 const parseAt = (raw: unknown) => parseIsoTime(raw, AT_FORMAT);
 
-type AgentOutcome = { status: "done" } | { status: "proposed"; note: string } | { status: "unchanged" };
+type AgentOutcome = { status: "done" } | { status: "proposed"; note: string } | { status: "unchanged"; note?: string };
 
 function toAgent(outcome: { status: "applied" } | { status: "proposed" }): AgentOutcome {
   return outcome.status === "applied" ? { status: "done" } : { status: "proposed", note: "This waits for a Parent as a Proposal; my_proposals shows what they decide." };
 }
 
-const agentOutcome = v.union(v.object({ status: v.literal("done") }), v.object({ status: v.literal("proposed"), note: v.string() }), v.object({ status: v.literal("unchanged") }));
+const agentOutcome = v.union(v.object({ status: v.literal("done") }), v.object({ status: v.literal("proposed"), note: v.string() }), v.object({ status: v.literal("unchanged"), note: v.optional(v.string()) }));
 
 const agentSet = v.object({
   kind: v.string(),
@@ -177,6 +177,26 @@ function workoutArgs(a: Record<string, unknown>, at: number) {
   return { at, durationMin: a.durationMin, title: a.title, notes: a.notes, exercises: a.exercises, timeZone: a.timeZone, program: a.program };
 }
 
+// Of one Member with one start: far more than anybody logs. The newest, because a call that
+// comes again comes soon after the first.
+const MAX_IN_A_MINUTE = 20;
+
+// What an Agent asks to log and was logged or asked for already: a call may come twice,
+// also in other words, and a second Workout would move a Program on once more. A person in
+// the app may have two that are alike.
+async function loggedAlready(ctx: MutationCtx, agent: Caller, raw: Record<string, unknown>, memberId: Id<"members">): Promise<"logged" | "waits" | null> {
+  const fields = parseWorkoutFields(raw);
+  const there = await ctx.db
+    .query("workouts")
+    .withIndex("by_member_at", (q) => q.eq("memberId", memberId).eq("at", fields.at))
+    .order("desc")
+    .take(MAX_IN_A_MINUTE);
+  if (there.some((workout) => isSameBout(workout, fields))) return "logged";
+  const { parse } = WORKOUT_KINDS["workout.add"];
+  const asked = (await waitingOf(ctx, agent)).filter(({ kind }) => kind === "workout.add").map(({ args }) => parse(JSON.parse(args)));
+  return asked.some((one) => one.memberId === memberId && isSameBout(one, fields)) ? "waits" : null;
+}
+
 export const logWorkout = internalMutation({
   args: toolArgs,
   returns: agentOutcome,
@@ -184,7 +204,17 @@ export const logWorkout = internalMutation({
     const a = parseArguments(json);
     const agent = await agentWithRead(ctx, workosUserId);
     const member = await memberNamed(ctx, a.member, agent.member);
-    return toAgent(await applyOrPropose(ctx, agent, "workout.add", { ...workoutArgs(a, parseAt(a.at)), memberId: member._id }));
+    const fields = workoutArgs(a, parseAt(a.at));
+    // First, so that an Agent that may not log is told that, and nothing of what is there.
+    await requireAccess(ctx, agent, "training", member._id === agent.member._id ? "doOwn" : "add");
+    const already = await loggedAlready(ctx, agent, fields, member._id);
+    // This call may say other words than the one before: the Agent hears that they are not kept.
+    const same = `a Workout of ${member.name} with this start and these Sets`;
+    if (already === "logged") {
+      return { status: "unchanged" as const, note: `There is ${same} already, so nothing was logged, and nothing of it changed. change_workout changes it, with its id from list_workouts.` };
+    }
+    if (already === "waits") return { status: "proposed" as const, note: `You asked for ${same} before, and that still waits for a Parent as it was. So nothing of this call was asked for; my_proposals shows what they decide.` };
+    return toAgent(await applyOrPropose(ctx, agent, "workout.add", { ...fields, memberId: member._id }));
   },
 });
 
@@ -279,86 +309,90 @@ const workoutProperties = {
   },
 };
 
-export function trainingTools(ctx: ActionCtx, workosUserId: string): McpTool[] {
-  const call = (args: Record<string, unknown>) => ({ workosUserId, arguments: JSON.stringify(args) });
-  return [
-    {
-      name: "list_workouts",
-      description: `The newest Workouts, ${PAGE} at a time, of one Member or the whole Family, with their Exercises and Sets. Weights are in kilograms. A cursor in the answer means there are more.`,
-      inputSchema: {
-        type: "object",
-        properties: {
-          member: str("A Member's name, from list_members. Leave it out for the whole Family."),
-          cursor: str("For the next page: the cursor the page before gave."),
-        },
-        additionalProperties: false,
+export const TRAINING_TOOLS: readonly AgentTool[] = [
+  {
+    name: "list_workouts",
+    description: `The newest Workouts, ${PAGE} at a time, of one Member or the whole Family, with their Exercises and Sets. Weights are in kilograms. A cursor in the answer means there are more.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        member: str("A Member's name, from list_members. Leave it out for the whole Family."),
+        cursor: str("For the next page: the cursor the page before gave."),
       },
-      run: (args) => ctx.runQuery(internal.mcpTraining.listWorkouts, call(args)),
+      additionalProperties: false,
     },
-    {
-      name: "get_program",
-      description:
-        "The Program a Member follows, such as StrongLifts 5×5, and its next workout: each Exercise's Sets, reps and weight in kilograms, with warm-ups. Log it with log_workout, its program included, each warm-up Set with kind warmup so it does not count as a missed work Set.",
-      inputSchema: { type: "object", properties: { member: str("Whose, from list_members. Leave it out for your own Member's.") }, additionalProperties: false },
-      run: (args) => ctx.runQuery(internal.mcpTraining.getProgram, call(args)),
+    area: "training",
+    reads: internal.mcpTraining.listWorkouts,
+  },
+  {
+    name: "get_program",
+    description:
+      "The Program a Member follows, such as StrongLifts 5×5, and its next workout: each Exercise's Sets, reps and weight in kilograms, with warm-ups. Log it with log_workout, its program included, each warm-up Set with kind warmup so it does not count as a missed work Set.",
+    inputSchema: { type: "object", properties: { member: str("Whose, from list_members. Leave it out for your own Member's.") }, additionalProperties: false },
+    area: "training",
+    reads: internal.mcpTraining.getProgram,
+  },
+  {
+    name: "find_exercises",
+    description: "Exercises whose name holds every word of the query, the Family's own first, with the id log_workout needs and what a Set of each records.",
+    inputSchema: { type: "object", properties: { query: str("Words of the name, such as bench press.") }, required: ["query"], additionalProperties: false },
+    area: "training",
+    reads: internal.mcpTraining.findExercises,
+  },
+  {
+    name: "log_workout",
+    description: "Log a Workout for the Member you are the Agent of, or for another Member. Logging someone else's waits as a Proposal for a Child's Agent and at Suggest. One with the same start and the same Exercises and Sets as a Workout of that Member, without any Set also the same title, is not logged again, so it does no harm to call this twice.",
+    inputSchema: {
+      type: "object",
+      properties: { member: str("Whose Workout, from list_members. Leave it out for your own Member's."), ...workoutProperties },
+      required: ["at", "title", "exercises"],
+      additionalProperties: false,
     },
-    {
-      name: "find_exercises",
-      description: "Exercises whose name holds every word of the query, the Family's own first, with the id log_workout needs and what a Set of each records.",
-      inputSchema: { type: "object", properties: { query: str("Words of the name, such as bench press.") }, required: ["query"], additionalProperties: false },
-      run: (args) => ctx.runQuery(internal.mcpTraining.findExercises, call(args)),
-    },
-    {
-      name: "log_workout",
-      description: "Log a Workout for the Member you are the Agent of, or for another Member. Logging someone else's waits as a Proposal for a Child's Agent and at Suggest.",
-      inputSchema: {
-        type: "object",
-        properties: { member: str("Whose Workout, from list_members. Leave it out for your own Member's."), ...workoutProperties },
-        required: ["at", "title", "exercises"],
-        additionalProperties: false,
+    area: "training",
+    changes: internal.mcpTraining.logWorkout,
+  },
+  {
+    name: "change_workout",
+    description: "Change a Workout: only the fields you give change, and exercises replaces all of them.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        workoutId: str("The Workout's id, from list_workouts."),
+        version: { type: "integer", description: "Its version, from list_workouts, so a Workout changed since is not overwritten." },
+        ...workoutProperties,
       },
-      run: (args) => ctx.runMutation(internal.mcpTraining.logWorkout, call(args)),
+      required: ["workoutId", "version"],
+      additionalProperties: false,
     },
-    {
-      name: "change_workout",
-      description: "Change a Workout: only the fields you give change, and exercises replaces all of them.",
-      inputSchema: {
-        type: "object",
-        properties: {
-          workoutId: str("The Workout's id, from list_workouts."),
-          version: { type: "integer", description: "Its version, from list_workouts, so a Workout changed since is not overwritten." },
-          ...workoutProperties,
-        },
-        required: ["workoutId", "version"],
-        additionalProperties: false,
+    area: "training",
+    changes: internal.mcpTraining.changeWorkout,
+  },
+  {
+    name: "delete_workout",
+    description: "Ask to delete a Workout. It waits for a Parent as a Proposal, whatever your Access.",
+    inputSchema: {
+      type: "object",
+      properties: { workoutId: str("The Workout's id, from list_workouts."), version: { type: "integer", description: "Its version, from list_workouts." } },
+      required: ["workoutId", "version"],
+      additionalProperties: false,
+    },
+    area: "training",
+    changes: internal.mcpTraining.deleteWorkout,
+  },
+  {
+    name: "add_exercise",
+    description: "Add an Exercise the catalog lacks, for the whole Family.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: str("Its name, such as Sled push."),
+        type: { type: "string", enum: [...EXERCISE_TYPES], description: "What a Set of it records." },
+        equipment: str("What it is done on, such as sled."),
       },
-      run: (args) => ctx.runMutation(internal.mcpTraining.changeWorkout, call(args)),
+      required: ["name", "type"],
+      additionalProperties: false,
     },
-    {
-      name: "delete_workout",
-      description: "Ask to delete a Workout. It waits for a Parent as a Proposal, whatever your Access.",
-      inputSchema: {
-        type: "object",
-        properties: { workoutId: str("The Workout's id, from list_workouts."), version: { type: "integer", description: "Its version, from list_workouts." } },
-        required: ["workoutId", "version"],
-        additionalProperties: false,
-      },
-      run: (args) => ctx.runMutation(internal.mcpTraining.deleteWorkout, call(args)),
-    },
-    {
-      name: "add_exercise",
-      description: "Add an Exercise the catalog lacks, for the whole Family.",
-      inputSchema: {
-        type: "object",
-        properties: {
-          name: str("Its name, such as Sled push."),
-          type: { type: "string", enum: [...EXERCISE_TYPES], description: "What a Set of it records." },
-          equipment: str("What it is done on, such as sled."),
-        },
-        required: ["name", "type"],
-        additionalProperties: false,
-      },
-      run: (args) => ctx.runMutation(internal.mcpTraining.addExercise, call(args)),
-    },
-  ];
-}
+    area: "training",
+    changes: internal.mcpTraining.addExercise,
+  },
+];

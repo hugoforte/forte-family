@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { knownTheme } from "../../convex/lib/themes";
 import { areaOf } from "../design/area";
-import { HEALTH, useHasHealth } from "../design/healthUi";
+import { useAreas } from "../design/areas";
 import { Icon, type IconName } from "../design/Icon";
 import { ShowNothingOnError } from "../design/notices";
 import { THEMES } from "../design/themes";
@@ -26,6 +26,7 @@ export function More({ viewer }: { viewer: Doc<"members"> }) {
     { to: "/theme", icon: "palette", title: "Theme", about: theme ? THEMES[theme].name : "The Family's" },
     { to: "/notifications", icon: "bell", title: "Notifications", about: "On this device" },
     { to: "/training/connections", icon: "plug", title: "Connections", about: "Your outside services" },
+    { to: "/agent", icon: "agent", title: "Your Agent", about: isParent ? "What an AI assistant can do here" : "What it may do here" },
   ];
   return (
     <section className="page page-columns">
@@ -49,8 +50,9 @@ export function More({ viewer }: { viewer: Doc<"members"> }) {
 
 // The Areas that have no tab, but for one a Parent turned Off for this Member.
 function Areas() {
-  if (!useHasHealth()) return null;
-  return <Entries title="Areas" entries={[{ to: HEALTH.to, icon: HEALTH.icon, title: HEALTH.name, about: HEALTH.about }]} />;
+  const areas = useAreas();
+  if (areas.length === 0) return null;
+  return <Entries title="Areas" entries={areas.map(({ name, ...area }) => ({ ...area, title: name }))} />;
 }
 
 function Entries({ title, entries }: { title: string; entries: Entry[] }) {

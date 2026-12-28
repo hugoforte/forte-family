@@ -1,14 +1,20 @@
 name: Playwright E2E
 
-# End-to-end tests against real deployments, never a dev server in CI.
+# End-to-end tests of the app as it is built, never of a dev server in CI.
 #
-# On a pull request the tests target that branch's own Vercel preview, whose
+# On a pull request, one job targets that branch's own Vercel preview, whose
 # build also deployed the branch's own Convex preview backend and seeded it
 # with made-up Members (vercel.json, convex/seed.ts):
-#   e2e-guest: signed out, signing out, and a sign-in that matches no Member.
-#   The merge gate.
+#   e2e-guest: signed out, and a sign-in that matches no Member. The merge gate.
+#   Then the few signed-in tests with the tag @preview, for what only a real
+#   deployment shows. Its last step alone goes through AuthKit's own pages.
+# The others run the whole app inside the job, with a Convex backend of their own
+# (scripts/e2e/local.mjs): each call to a preview counts against the monthly quota
+# of the whole Convex team, which the Family's app lives on too.
 #   e2e-members: signed in as the test Parent and the test Child, apart and
-#   together.
+#   together, and with the line lost. Then signing out, and in again.
+#   e2e-phones: every page on a small phone, a large one, and in the browser
+#   of an iPhone.
 # After a push to main, and weekly, production-smoke checks production
 # read-only and without signing in.
 #
@@ -50,7 +56,8 @@ env:
   # whose variable E2E_REQUIRED is "true" fails instead, so a lost secret
   # cannot turn the merge gate green without running a test. A copy with the
   # secrets but without Vercel's GitHub Deployments fails at once, saying so.
-  # Previews sit behind Vercel's login; the bypass secret lets the tests in.
+  # Previews sit behind Vercel's login; the bypass secret lets the tests in. Only
+  # the jobs that go to a deployment need it.
   HAS_BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET != '' }}
   HAS_E2E: ${{ secrets.WORKOS_API_KEY != '' && secrets.E2E_PASSWORD != '' && vars.VITE_WORKOS_CLIENT_ID != '' }}
   E2E_REQUIRED: ${{ vars.E2E_REQUIRED }}
@@ -107,6 +114,17 @@ jobs:
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
           WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY }}
           E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
+      # Playwright fails when no test has the tag.
+      - name: Run the few signed-in tests that need a real deployment
+        if: ${{ !cancelled() && steps.deployment.outcome == 'success' }}
+        run: npx playwright test --project=parent --project=child --project=family --grep=@preview --output=test-results/signed-in
+        env:
+          PLAYWRIGHT_BASE_URL: ${{ steps.deployment.outputs.deployment_url }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY }}
+          E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
+          # Beside the report of the step before, which Playwright deletes otherwise.
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/signed-in
       - name: Upload the report
         if: failure()
         uses: actions/upload-artifact@v4
@@ -116,6 +134,21 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 7
+      # These two come after the upload: a sign-in through AuthKit's pages has
+      # the password and a code on screen and in addresses, and nothing of it
+      # may get into a report. The runner prints fixed words only; the first
+      # step proves that with a made-up password, before the real one is used.
+      - name: Check that the sign-in test shows no secret
+        if: steps.deployment.outcome == 'success'
+        run: node scripts/e2e/sign-in-page.check.mjs
+      - name: Sign in through AuthKit's own pages
+        if: steps.deployment.outcome == 'success'
+        run: node scripts/e2e/sign-in-page.mjs
+        env:
+          PLAYWRIGHT_BASE_URL: ${{ steps.deployment.outputs.deployment_url }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
+          E2E_SIGN_IN_TIMES: ${{ vars.E2E_SIGN_IN_TIMES || 1 }}
 
   e2e-members:
     # Only a branch of this repository, never another repository's PR, which
@@ -131,35 +164,28 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Skip without secrets
-        if: env.HAS_BYPASS != 'true' || env.HAS_E2E != 'true'
+        if: env.HAS_E2E != 'true'
         run: |
           if [ "$E2E_REQUIRED" = "true" ]; then
-            echo "::error title=Playwright E2E cannot run::The Vercel bypass secret or end-to-end secrets or variables are missing, and E2E_REQUIRED is true."
+            echo "::error title=Playwright E2E cannot run::The end-to-end secrets or variables are missing, and E2E_REQUIRED is true."
             exit 1
           fi
-          echo "::notice title=Playwright E2E skipped::The Vercel bypass secret or end-to-end secrets are not configured."
+          echo "::notice title=Playwright E2E skipped::The end-to-end secrets are not configured."
       - name: Make sure the test accounts exist
-        if: env.HAS_BYPASS == 'true' && env.HAS_E2E == 'true'
+        if: env.HAS_E2E == 'true'
         run: node scripts/e2e/ensure-test-accounts.mjs
         env:
           WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY }}
           E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
-      - name: Wait for this commit's preview deployment
-        id: deployment
-        if: env.HAS_BYPASS == 'true' && env.HAS_E2E == 'true'
-        run: node scripts/ci/resolve-vercel-deployment-url.mjs --target=preview
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          TARGET_SHA: ${{ github.event.pull_request.head.sha }}
       - name: Install Playwright browser
-        if: steps.deployment.outcome == 'success'
+        if: env.HAS_E2E == 'true'
         run: npx playwright install --with-deps chromium
-      - name: Run the Parent and Child tests
-        if: steps.deployment.outcome == 'success'
-        run: npx playwright test --project=parent --project=child --project=family
+      # The backend's files hold the staging key while it runs. They are in
+      # node_modules/.cache, which no step caches or uploads.
+      - name: Run the Parent and Child tests, and those of a sign-out
+        if: env.HAS_E2E == 'true'
+        run: node scripts/e2e/local.mjs --project=parent --project=child --project=family --project=sign-out
         env:
-          PLAYWRIGHT_BASE_URL: ${{ steps.deployment.outputs.deployment_url }}
-          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
           WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY }}
           E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
       - name: Upload the report
@@ -167,6 +193,78 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report-e2e-members
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+  e2e-phones:
+    # Only a branch of this repository, never another repository's PR, which
+    # gets no secrets. (head.repo.fork is true for every PR in a fork's copy.)
+    if: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    # 15 as in the other jobs, and the 8 that WebKit's two steps may take.
+    timeout-minutes: 23
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Skip without secrets
+        if: env.HAS_E2E != 'true'
+        run: |
+          if [ "$E2E_REQUIRED" = "true" ]; then
+            echo "::error title=Playwright E2E cannot run::The end-to-end secrets or variables are missing, and E2E_REQUIRED is true."
+            exit 1
+          fi
+          echo "::notice title=Playwright E2E skipped::The end-to-end secrets are not configured."
+      - name: Make sure the test accounts exist
+        if: env.HAS_E2E == 'true'
+        run: node scripts/e2e/ensure-test-accounts.mjs
+        env:
+          WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY }}
+          E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
+      - name: Install Playwright browser
+        id: browser
+        if: env.HAS_E2E == 'true'
+        run: npx playwright install --with-deps chromium
+      # The backend's files hold the staging key while it runs. They are in
+      # node_modules/.cache, which no step caches or uploads.
+      - name: Open every page on a small and a large phone
+        if: env.HAS_E2E == 'true'
+        run: node scripts/e2e/local.mjs --project=phone-small --project=phone-large
+        env:
+          WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY }}
+          E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
+      # On trial: a failure in these two is shown and does not fail the job. Nor does
+      # one that hangs: their own limits end before the job's.
+      - name: Install WebKit, on trial
+        id: webkit-install
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        run: npx playwright install --with-deps webkit
+      - name: Open every page in WebKit, on trial
+        id: webkit
+        if: ${{ !cancelled() && steps.webkit-install.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        run: node scripts/e2e/local.mjs --project=phone-webkit --output=test-results/webkit
+        env:
+          WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY }}
+          E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
+          # Beside the report of the step before, which Playwright deletes otherwise.
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/webkit
+      - name: Say that WebKit failed
+        if: ${{ !cancelled() && (steps.webkit-install.outcome == 'failure' || steps.webkit.outcome == 'failure') }}
+        run: echo "::warning title=WebKit failed::WebKit did not install, or the pages failed in it. It is on trial and fails no pull request. If the pages failed, the report is in this run's artifacts."
+      - name: Upload the report
+        if: ${{ failure() || steps.webkit.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-e2e-phones
           path: |
             playwright-report/
             test-results/

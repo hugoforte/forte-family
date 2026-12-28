@@ -1,8 +1,8 @@
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "../../convex/_generated/api";
 
-// A running Worker asks for AI Work every few seconds; one unseen for this
-// long is off.
+// A running Worker asks for AI Work once a minute (POLL_SECONDS); one unseen for
+// this long is off.
 export const SEEN_WITHIN_MINUTES = 5;
 
 type Status = FunctionReturnType<typeof api.aiWork.status>;

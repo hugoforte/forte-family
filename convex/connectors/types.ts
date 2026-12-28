@@ -2,8 +2,10 @@
 // plugin in its own folder under convex/connectors/ that reaches one outside
 // service. The core (convex/connections.ts) keeps its Connections, seals its
 // sign-ins, runs it on a timer and writes what it brings in through the
-// Training rules, checking Access; it never names a service.
+// Training rules, checking Access; it never names a service. One that brings in
+// the Family's calendars is another kind, at the end of this file.
 import type { Area } from "../lib/accessRules";
+import type { CalendarRight, EventTraits } from "../lib/calendarRules";
 import type { ExerciseType } from "../lib/trainingRules";
 import type { WorkoutSet } from "../lib/workouts";
 
@@ -68,4 +70,91 @@ export type Connector = {
   // keep stores a secret the service rotated, at once: call it as soon as
   // the new one is in hand, before anything else that can fail.
   poll: (secret: Secret, cursor: string | undefined, limit: number, keep: (rotated: Secret) => Promise<void>) => Promise<Polled>;
+};
+
+// --- Calendars. The core (convex/calendarSync.ts) keeps a copy of each of the
+// Family's calendars, and a Connector does no more than ask the service for it.
+
+// An Event as the service has it: one that repeats comes as its occurrences,
+// each with an id of its own. The core parses it (lib/calendarEvents.ts), and
+// takes what a Connector leaves out in the more private way.
+export type ImportedEvent = {
+  id: string;
+  version: string;
+  // When it last changed, where the service says so.
+  updatedAt?: number;
+  // The same on every calendar this Event is on.
+  uid?: string;
+  // For an occurrence, its series, and when it was to start before anyone moved
+  // it. That is the same text on every calendar too, whatever its time zone.
+  seriesId?: string;
+  originalStart?: string;
+  // One that lasts all day has days, by their number (lib/repeat.ts), the last
+  // of them a day of the Event. Any other has moments, and the time zones that
+  // they were written in.
+  when: { firstDay: number; lastDay: number } | { startAt: number; endAt: number; startZone?: string; endZone?: string };
+  // The service hides it from others who see this calendar.
+  isPrivate: boolean;
+  title?: string;
+  place?: string;
+  notes?: string;
+  link?: string;
+  // The marks of its guests' addresses (lib/guestMark.ts). The core looks for
+  // Members among them, and keeps none. No address goes further than a Connector.
+  guests?: string[];
+  // Whom it is for, as the app wrote it on an Event that was made here; nobody
+  // for the whole Family.
+  isFor?: string[];
+  traits: Omit<EventTraits, "isBusy">;
+};
+
+// One that was deleted, or that the app may no longer see. Also a whole series, by
+// its own id: the core reads everything again when one goes that it does not know.
+export type GoneEvent = { id: string; isGone: true; updatedAt?: number };
+
+export type CalendarPage = {
+  changes: (ImportedEvent | GoneEvent)[];
+  // What the service lets the app do with the calendar as of now, where it
+  // says so: the copy of one that shows less than before is read again whole.
+  right?: CalendarRight;
+  // What to ask for the next page with. Absent on the last one, which has the
+  // token that the next read starts from.
+  nextPage?: string;
+  token?: string;
+};
+
+// Why the service gave no page. No word of the service's own goes with it,
+// because it may hold an address or a title.
+// - tokenEnded: it takes this token no more, or the Connector cannot say in
+//   changes what happened since. The core reads the whole calendar.
+// - notShared: the calendar is gone, or not shared with the app any more.
+// - signInRefused: it does not let the app in at all.
+// - unavailable: it is down, or the app asked too often.
+export type CalendarRefusalKind = "tokenEnded" | "notShared" | "signInRefused" | "unavailable";
+
+export class CalendarRefusal extends Error {
+  readonly kind: CalendarRefusalKind;
+  // How long the service asks to be left alone.
+  readonly waitMs: number | undefined;
+  constructor(kind: CalendarRefusalKind, waitMs?: number) {
+    super(kind);
+    this.kind = kind;
+    this.waitMs = waitMs;
+  }
+}
+
+// What to read: every Event that touches the time from startAt to before endAt,
+// or what changed since a token.
+export type ReadFrom = { startAt: number; endAt: number } | { token: string };
+
+export type CalendarConnector = {
+  id: string;
+  name: string;
+  area: Extract<Area, "calendar">;
+  // Made up, for previews and dev alone (connectors/index.ts).
+  isPretend?: true;
+  arrives: { kind: "poll"; everyMinutes: number };
+  // One page. Throws a CalendarRefusal when the service refuses; any other
+  // error is a fault: in the Connector, or an answer that it cannot read.
+  read: (calendar: { externalId: string; timeZone: string }, from: ReadFrom, page: string | undefined) => Promise<CalendarPage>;
 };

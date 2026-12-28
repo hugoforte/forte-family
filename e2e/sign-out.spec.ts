@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { decodeJwt } from "jose";
-import { expect, letRedirectsThrough, test } from "./test";
+import { expect, test } from "./test";
 import { TEST_ACCOUNTS } from "../convex/seedData";
 import { emailedCode, offersCode, signInAs, withMembersAccount, withNewcomer, withOwnAccount, workosClientId } from "./auth";
 import { codeField, passwordField, reachField } from "./authkit";
@@ -128,7 +128,6 @@ test("a session that ended without a connection is refused, and ends at WorkOS l
 
 test("after a sign-out without a connection AuthKit asks for a new sign-in", async ({ page }) => {
   test.slow();
-  await letRedirectsThrough(page);
   await withOwnAccount(async (account) => {
     await page.goto("/");
     await signInButton(page).click();
@@ -176,7 +175,6 @@ test("after a sign-out without a connection AuthKit asks for a new sign-in", asy
 
 test("one tap is enough after every kind of sign-out", async ({ page }) => {
   test.setTimeout(180_000);
-  await letRedirectsThrough(page);
   await withOwnAccount(async (member) => {
     const first = await signInOnce(page, member);
 
@@ -207,7 +205,6 @@ test("one tap is enough after every kind of sign-out", async ({ page }) => {
 for (const how of ["added", "invited"] as const) {
   test(`on a shared tablet a Member who was ${how} and never signed in takes turns with another`, async ({ page }) => {
     test.setTimeout(180_000);
-    await letRedirectsThrough(page);
     await withOwnAccount((parent) =>
       withNewcomer(how, async (child) => {
         await signInOnce(page, parent);
@@ -262,7 +259,6 @@ test("the next to sign in after a sign-out without a connection gets a form of t
 
 test("a note that is lost at a sign-out without a connection holds nobody up, and the next to sign in sees nothing of it", async ({ page }) => {
   test.slow();
-  await letRedirectsThrough(page);
   const note = "Made up, and not saved.";
   await withOwnAccount(async (next) => {
     // Playwright presses "Leave" when the browser asks before a page goes.
@@ -288,10 +284,9 @@ test("a note that is lost at a sign-out without a connection holds nobody up, an
 
 test("a mark of a Dose that is on its way at a sign-out holds nobody up, and is not made for the next to sign in", async ({ page }) => {
   test.slow();
-  await letRedirectsThrough(page);
   // No change gets through to the backend, so the Convex client goes on with it.
   const held: string[] = [];
-  await page.routeWebSocket(/\.convex\.cloud\//, (socket) => {
+  await page.routeWebSocket(/\/api\/[^/]+\/sync$/, (socket) => {
     const backend = socket.connectToServer();
     socket.onMessage((message) => {
       const { type, udfPath } = JSON.parse(String(message)) as { type: string; udfPath?: string };
@@ -326,10 +321,12 @@ test("a mark of a Dose that is on its way at a sign-out holds nobody up, and is 
 // As in production, where a code by email is the only way in. Staging's form may
 // offer a password too. WorkOS emails an address three codes a minute at most.
 test.describe("with a code by email", () => {
-  test.beforeEach(async ({ page }) => {
+  test.beforeEach(async () => {
     test.setTimeout(180_000);
-    test.skip(!(await offersCode()), "skipped: Magic Auth is off in the test environment");
-    await letRedirectsThrough(page);
+    if (await offersCode()) return;
+    const why = "skipped: Magic Auth is off in the test environment";
+    test.info().annotations.push({ type: "warning", description: why });
+    test.skip(true, why);
   });
 
   test("one tap is enough after a sign-out with a connection, and while WorkOS holds the old session open", async ({ page }) => {

@@ -6,24 +6,41 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Doc } from "../../convex/_generated/dataModel";
 
 const state = vi.hoisted(() => ({
-  members: [] as unknown[],
+  members: [] as unknown[] | Error,
   calls: [] as [string, unknown][],
   failure: null as Error | null,
+  // What tasks:thatGo answers, or throws, and for whom it was asked.
+  thatGo: undefined as { privateTasks: number | null } | Error | undefined,
+  askedFor: [] as string[],
 }));
 
-vi.mock("convex/react", () => ({
-  useQuery: (query: Parameters<typeof getFunctionName>[0]) => {
-    const name = getFunctionName(query);
-    if (name === "members:list") return state.members;
-    if (name === "aiWork:status") return undefined;
-    throw new Error(`Unexpected query ${name}`);
-  },
-  useMutation: (fn: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => {
-    state.calls.push([getFunctionName(fn), args]);
-    if (state.failure) throw state.failure;
-    return "robin";
-  },
-}));
+vi.mock("convex/react", async () => {
+  const { queriesFrom } = await import("../test/queriesFrom");
+  const listed = () => {
+    if (state.members instanceof Error) throw state.members;
+    return state.members;
+  };
+  return {
+    useQuery: (query: Parameters<typeof getFunctionName>[0]) => {
+      const name = getFunctionName(query);
+      if (name === "members:list") return listed();
+      if (name === "aiWork:status") return undefined;
+      throw new Error(`Unexpected query ${name}`);
+    },
+    useQueries: queriesFrom((query, args) => {
+      if (getFunctionName(query) === "members:list") return listed();
+      if (getFunctionName(query) !== "tasks:thatGo") throw new Error("Unexpected query");
+      state.askedFor.push((args as { memberId: string }).memberId);
+      if (state.thatGo instanceof Error) throw state.thatGo;
+      return state.thatGo;
+    }),
+    useMutation: (fn: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => {
+      state.calls.push([getFunctionName(fn), args]);
+      if (state.failure) throw state.failure;
+      return "robin";
+    },
+  };
+});
 
 import { SignInSetupWarning } from "../design/SignInSetupWarning";
 import { Family } from "./Family";
@@ -41,6 +58,75 @@ afterEach(() => {
   state.members = [];
   state.calls = [];
   state.failure = null;
+  state.thatGo = undefined;
+  state.askedFor = [];
+});
+
+describe("removing a Member", () => {
+  const alex = { ...pat, _id: "alex", name: "Alex" };
+  const MAYBE = "If they have Private Tasks, Projects, templates or Notes, those are deleted too.";
+  const NOTES = "If they have Private Notes, those are deleted too.";
+
+  it.each([
+    ["how many Private Tasks of a Child go", robin, { privateTasks: 3, privateProjects: 0 }, `Remove Robin from the Family? Deleted too: 3 Private Tasks. ${NOTES} What they shared stays.`],
+    ["how many Private Projects go with theirs", robin, { privateTasks: 1, privateProjects: 2 }, `Remove Robin from the Family? Deleted too: 1 Private Task and 2 Private Projects. ${NOTES} What they shared stays.`],
+    ["how many Private templates go, too", robin, { privateTasks: 1, privateProjects: 2, privateTemplates: 3 }, `Remove Robin from the Family? Deleted too: 1 Private Task, 2 Private Projects, and 3 Private templates. ${NOTES} What they shared stays.`],
+    ["it of one Private template alone", robin, { privateTasks: 0, privateProjects: 0, privateTemplates: 1 }, `Remove Robin from the Family? Deleted too: 1 Private template. ${NOTES} What they shared stays.`],
+    ["it of a Project without a Task", robin, { privateTasks: 0, privateProjects: 1 }, `Remove Robin from the Family? Deleted too: 1 Private Project. ${NOTES} What they shared stays.`],
+    ["nothing of Tasks where none goes", robin, { privateTasks: 0, privateProjects: 0 }, `Remove Robin from the Family? ${NOTES}`],
+    ["that some may go where there is no number", robin, { privateTasks: null, privateProjects: null }, `Remove Robin from the Family? ${MAYBE}`],
+    ["that some may go while it is not known", robin, undefined, `Remove Robin from the Family? ${MAYBE}`],
+    ["that some may go where this Parent has no Access", robin, new ConvexError("No Access to Tasks"), `Remove Robin from the Family? ${MAYBE}`],
+    ["the same of every Parent, whether there are any or not", alex, undefined, `Remove Alex from the Family? ${MAYBE}`],
+  ])("says %s, and does it on a yes", (_, member, thatGo, question) => {
+    const confirmed = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    state.members = [pat, member];
+    state.thatGo = thatGo;
+    show();
+    const press = () => fireEvent.click(within(rowOf(member.name)).getByRole("button", { name: "Remove" }));
+    press();
+    expect(confirmed).toHaveBeenLastCalledWith(question);
+    expect(state.calls).toEqual([]);
+    press();
+    expect(state.calls).toEqual([["members:remove", { memberId: member._id }]]);
+    confirmed.mockRestore();
+  });
+
+  it("asks for that of the Children alone, and only for a Parent", () => {
+    state.members = [pat, alex, robin];
+    show();
+    expect(new Set(state.askedFor)).toEqual(new Set(["robin"]));
+    cleanup();
+    state.askedFor = [];
+    render(<Family viewer={{ _id: "robin", name: "Robin", role: "child" } as Doc<"members">} />, { wrapper: MemoryRouter });
+    expect(state.askedFor).toEqual([]);
+  });
+});
+
+describe("the Family page while the Members do not load", () => {
+  it("keeps the form with what is typed, and adds a Member", async () => {
+    state.members = [pat];
+    const { rerender } = show();
+    const again = (members: unknown[] | Error) => {
+      state.members = members;
+      rerender(<Family viewer={parent} />);
+    };
+    expect(screen.queryByRole("alert")).toBeNull();
+    const form = within(screen.getByRole("form", { name: "Add a Member" }));
+    fireEvent.change(form.getByLabelText("Name"), { target: { value: "Robin" } });
+    fireEvent.change(form.getByLabelText("Email address"), { target: { value: "robin@example.org" } });
+    again(new Error("Server Error"));
+    expect(screen.getByRole("alert")).toHaveTextContent(/^The Members could not load\.$/);
+    // An empty list would say that there are none.
+    expect(screen.queryByRole("list", { name: "Members" })).toBeNull();
+    expect(form.getByLabelText("Name")).toHaveValue("Robin");
+    fireEvent.click(form.getByRole("button", { name: "Add" }));
+    expect(await form.findByRole("status")).toHaveTextContent("Robin was added.");
+    expect(state.calls).toEqual([["members:add", { name: "Robin", email: "robin@example.org", role: "child" }]]);
+    again([pat, robin]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(rowOf("Robin")).toHaveTextContent("not signed in yet");
+  });
 });
 
 describe("the Family page", () => {
