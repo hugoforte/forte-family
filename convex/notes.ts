@@ -8,7 +8,7 @@ import { v, type Validator } from "convex/values";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { getCaller } from "./lib/access";
 import type { AddNote, ChangeNote } from "./lib/noteRules";
-import { addNote, bringNoteBack, changeNote, deleteNote, forgetNote, hasNotes, readAskedNote, readNote, readNotes } from "./lib/notes";
+import { addNote, bringNoteBack, changeNote, deleteNote, forgetNote, forgetOldNotes, hasNotes, readAskedNote, readNote, readNotes } from "./lib/notes";
 
 // Arguments that the app's code sees as T and Convex does not check. A handler takes
 // them as unknown, so the compiler lets it do nothing but parse them.
@@ -61,4 +61,10 @@ export const asked = query({
 export const forget = internalMutation({
   args: { noteId: v.id("notes"), takenOffAt: v.number() },
   handler: async (ctx, { noteId, takenOffAt }) => await forgetNote(ctx, noteId, takenOffAt),
+});
+
+// Every hour (crons.ts).
+export const forgetOld = internalMutation({
+  args: {},
+  handler: async (ctx) => await forgetOldNotes(ctx),
 });

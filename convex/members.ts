@@ -188,7 +188,7 @@ export const remove = mutation({
     await releaseMealsOf(ctx, member._id);
     await releaseAgendaOf(ctx, member._id);
     await releaseMeetingsOf(ctx, member._id);
-    await releaseNotesOf(ctx, member._id, parent._id);
+    await releaseNotesOf(ctx, member, parent._id);
     await releaseTemplatesOf(ctx, member, parent);
     await releaseAllOf(ctx, member, parent);
     await forgetSomeKeys(ctx, memberId);
@@ -198,7 +198,7 @@ export const remove = mutation({
   },
 });
 
-// The rest of what a Member who was removed leaves in Tasks and Projects. The
+// The rest of what a Member who was removed leaves in Tasks, Projects and Notes. The
 // Parent who removed them can be gone by now, and then it goes to another one.
 export const releaseRest = internalMutation({
   args: { memberId: v.id("members"), role: roleValidator, parentId: v.id("members") },
@@ -208,6 +208,7 @@ export const releaseRest = internalMutation({
     // Parents come first, and the Family always keeps one.
     const parent = (await ctx.db.get("members", parentId)) ?? (await allMembers(ctx))[0];
     await releaseAllOf(ctx, { _id: memberId, role }, parent);
+    await releaseNotesOf(ctx, { _id: memberId, role }, parent._id);
     return null;
   },
 });

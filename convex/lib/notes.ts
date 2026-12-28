@@ -33,11 +33,11 @@ export const ADDED_BEFORE = "This Note was added before, and was changed or dele
 export const NO_NOTE_ASKED = "This Proposal is not about a Note, or was decided already";
 export const NO_AGENT = "No Agent has Access to Notes yet";
 
-// What one read gives at most of each kind of Note, and of what the caller deleted.
+// What one read gives at most of each kind of Note, and of what the caller deleted, and
+// how many of a Member who leaves change hands in one run.
 const MAX_LISTED = 1_000;
-const MAX_TAKEN_OFF = 20;
-// The deleted ones that a delete clears away, after a Backup that came without its timers.
-const CLEARED_AT_ONCE = 20;
+// How many old ones go in one run, each with its text.
+const FORGOTTEN_AT_ONCE = 100;
 
 // --- Who asks. ---------------------------------------------------------------------
 
@@ -115,7 +115,7 @@ export async function readNotes(ctx: QueryCtx, caller: Caller) {
   const takenOff = await own()
     .withIndex("by_takenOffBy", (q) => q.eq("takenOffBy", mine).gt("takenOffAt", Date.now() - UNDO_FOR))
     .order("desc")
-    .take(MAX_TAKEN_OFF);
+    .take(MAX_LISTED);
   return {
     notes: [...seen.values()].map((row) => ({ _id: row._id, title: row.title, finds: row.finds, shownTo: shownToOf(row), owner: named(byId.get(row.ownerId)) })),
     // What the caller deleted a moment ago. The title only of what everyone saw: this
@@ -262,7 +262,6 @@ const remove: ProposalKind<DeleteNote> = {
   apply: async (ctx, args, caller) => {
     const { row } = await noteToWrite(ctx, caller, args);
     const takenOffAt = Date.now();
-    await clearTakenOff(ctx, takenOffAt - UNDO_FOR);
     await ctx.db.patch("notes", row._id, { takenOffAt, takenOffBy: memberOf(caller)._id });
     await ctx.scheduler.runAfter(UNDO_FOR, internal.notes.forget, { noteId: row._id, takenOffAt });
     await record(ctx, caller, row, "deleted");
@@ -334,28 +333,31 @@ export async function forgetNote(ctx: MutationCtx, noteId: Id<"notes">, takenOff
   if ((await ctx.db.get("notes", noteId))?.takenOffAt === takenOffAt) await drop(ctx, noteId);
 }
 
-// A Backup holds the deleted Notes of its last ten minutes, and no timers. So each further
-// delete clears away what is too old.
-async function clearTakenOff(ctx: MutationCtx, before: number): Promise<void> {
+// The same without that timer, each hour (crons.ts): a Backup holds the deleted Notes of its
+// last ten minutes and no timers, and older code that ran for a while has none for them.
+export async function forgetOldNotes(ctx: MutationCtx): Promise<void> {
   const old = await ctx.db
     .query("notes")
-    .withIndex("by_shownTo", (q) => q.gt("takenOffAt", 0).lt("takenOffAt", before))
-    .take(CLEARED_AT_ONCE);
+    .withIndex("by_shownTo", (q) => q.gt("takenOffAt", 0).lte("takenOffAt", Date.now() - UNDO_FOR))
+    .take(FORGOTTEN_AT_ONCE);
   for (const { _id } of old) await drop(ctx, _id);
+  if (old.length === FORGOTTEN_AT_ONCE) await ctx.scheduler.runAfter(0, internal.notes.forgetOld, {});
 }
 
 // A Member leaves the Family: what they showed to others stays for them and belongs to the
 // Parent who removes them, and the rest goes, as with their Tasks. Also what was deleted a
-// moment ago, which can still come back.
-export async function releaseNotesOf(ctx: MutationCtx, memberId: Id<"members">, parentId: Id<"members">): Promise<void> {
+// moment ago, which can still come back. With more than one run takes, which only a Parent
+// can have who got those of others in this way, the rest follows as that of their Tasks does.
+export async function releaseNotesOf(ctx: MutationCtx, member: Pick<Member, "_id" | "role">, parentId: Id<"members">): Promise<void> {
   const owned = await ctx.db
     .query("notes")
-    .withIndex("by_owner_shownTo", (q) => q.eq("ownerId", memberId))
+    .withIndex("by_owner_shownTo", (q) => q.eq("ownerId", member._id))
     .take(MAX_LISTED);
   for (const row of owned) {
     if (goesWithItsOwner(row)) await drop(ctx, row._id);
     else await ctx.db.patch("notes", row._id, { ownerId: parentId });
   }
+  if (owned.length === MAX_LISTED) await ctx.scheduler.runAfter(0, internal.members.releaseRest, { memberId: member._id, role: member.role, parentId });
 }
 
 export async function areThereNotes(ctx: QueryCtx): Promise<boolean> {

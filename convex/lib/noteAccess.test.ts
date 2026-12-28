@@ -23,7 +23,9 @@ describe("the way to the Notes", () => {
   // one. A new file here is looked at.
   it("is asked for by these files only", () => {
     expect(files(/from "(\.\/|\.\.\/)*(lib\/)?notes"/)).toEqual(["lib/proposals.ts", "members.ts", "notes.ts", "seed.ts"]);
-    expect(files(/\b(api|internal)\s*(\.\s*|\[\s*["'`])notes\b/)).toEqual(["lib/notes.ts"]);
+    // The timers call the one that forgets, with nothing to say to it.
+    expect(files(/\b(api|internal)\s*(\.\s*|\[\s*["'`])notes\b/)).toEqual(["crons.ts", "lib/notes.ts"]);
+    expect(sources["crons.ts"].match(/internal\.notes\.[^)]*/g)).toEqual(["internal.notes.forgetOld, {}"]);
   });
 
   it("writes nothing into a log, and no word of a Note into a refusal", () => {

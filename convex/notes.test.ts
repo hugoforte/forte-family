@@ -138,9 +138,9 @@ const CHOOSES: Record<Person, readonly Kind[]> = { pat: ["pat-everyone", "pat-pa
 const PEOPLE = ["pat", "alex", "sam", "robin"] as const;
 
 describe("every function of the Notes", () => {
-  it("is in the table above, and is public but for the one that forgets", () => {
+  it("is in the table above, and is public but for the two that forget", () => {
     expect(functions.filter(([, f]) => f.isPublic).map(([name]) => name).sort()).toEqual(Object.keys(CALLS).sort());
-    expect(functions.filter(([, f]) => !f.isPublic).map(([name]) => name)).toEqual(["forget"]);
+    expect(functions.filter(([, f]) => !f.isPublic).map(([name]) => name)).toEqual(["forget", "forgetOld"]);
   });
 
   // Convex puts the whole value in the log when a validator refuses it.
@@ -459,15 +459,36 @@ describe("a Note that is deleted", () => {
     expect(await lines(f)).toEqual([]);
   });
 
-  it("cannot come back too late when its timer is, and is gone with the next delete then", async () => {
+  it("cannot come back too late when its timer got lost, and is gone within the hour then", async () => {
     const f = await everybody();
     // As it is in a Backup, which holds no timers.
-    const [old, young] = [await put(f, "old-word", "sam", "owner", { takenOffAt: NOW - UNDO_FOR - 1, takenOffBy: f.ids.sam }), await put(f, "young-word", "sam", "owner", { takenOffAt: NOW - MINUTE, takenOffBy: f.ids.sam })];
+    const [old, young] = [await put(f, "old-word", "sam", "owner", { takenOffAt: NOW - UNDO_FOR, takenOffBy: f.ids.sam }), await put(f, "young-word", "sam", "owner", { takenOffAt: NOW - MINUTE, takenOffBy: f.ids.sam })];
+    await add(f, "pat", "Sizes");
     expect((await takenOff(f, "sam")).map(({ _id }) => _id)).toEqual([young]);
     expect(await refusal(f.as.sam.mutation(api.notes.bringBack, { noteId: old }))).toBe(NOT_UNDONE);
-    await remove(f, "pat", await add(f, "pat", "Sizes"));
+    await f.t.mutation(internal.notes.forgetOld, {});
     expect((await rows(f)).notes.map(({ title }) => title)).toEqual(["young-word", "Sizes"]);
     expect((await rows(f)).texts).toHaveLength(2);
+    // The young one has its ten minutes, and goes with the next look.
+    vi.advanceTimersByTime(60 * MINUTE);
+    await f.t.mutation(internal.notes.forgetOld, {});
+    expect((await rows(f)).notes.map(({ title }) => title)).toEqual(["Sizes"]);
+  });
+
+  it("is gone then however many there are", async () => {
+    const f = await everybody();
+    for (let i = 0; i < 250; i++) await put(f, `old${i}`, "sam", "owner", { takenOffAt: NOW - 60 * MINUTE, takenOffBy: f.ids.sam });
+    await f.t.mutation(internal.notes.forgetOld, {});
+    await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await rows(f)).toEqual({ notes: [], texts: [] });
+  });
+
+  it("can be brought back also as the first of many", async () => {
+    const f = await everybody();
+    const first = await put(f, "first", "pat", "everyone", { takenOffAt: NOW - 9 * MINUTE, takenOffBy: f.ids.pat });
+    for (let i = 0; i < 120; i++) await put(f, `then${i}`, "sam", "everyone", { takenOffAt: NOW - MINUTE, takenOffBy: f.ids.pat });
+    expect(await takenOff(f, "pat")).toHaveLength(121);
+    expect((await takenOff(f, "pat")).at(-1)).toEqual({ _id: first, title: "first" });
   });
 
   it("keeps its ten minutes when it was brought back and deleted once more", async () => {
@@ -611,6 +632,23 @@ describe("a Member who leaves", () => {
     expect(texts).toHaveLength(5);
     const { owner, changedBy } = await read(f, back, "robin");
     expect([owner?.name, changedBy]).toEqual(["Pat", undefined]);
+  });
+
+  it("leaves nothing that they kept for themselves, however much came to them from others who left", async () => {
+    const f = await everybody();
+    await add(f, "alex", "kept-word", { shownTo: "owner" });
+    // The limit is on what a Member writes, and not on what they are left with.
+    await f.t.run(async (ctx) => {
+      for (let i = 0; i < 1_005; i++) {
+        const noteId = await ctx.db.insert("notes", { title: `n${i}`, finds: "", ownerId: f.ids.alex, shownTo: "everyone", key: `k${i}`, changedAt: NOW, changedBy: f.ids.alex, version: 1 });
+        await ctx.db.insert("noteTexts", { noteId, text: "" });
+      }
+    });
+    await f.as.pat.mutation(api.members.remove, { memberId: f.ids.alex });
+    await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+    const { notes, texts } = await rows(f);
+    expect(JSON.stringify([notes, texts])).not.toMatch(/kept-word/);
+    expect([notes.length, texts.length, notes.every(({ ownerId }) => ownerId === f.ids.pat)]).toEqual([1_005, 1_005, true]);
   });
 
   it("takes what they asked for along, without a word left", async () => {
