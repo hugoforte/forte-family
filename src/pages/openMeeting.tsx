@@ -5,6 +5,7 @@ import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import { parseLine, type LineKind } from "../../convex/lib/familyMeetingRules";
 import { userMessage } from "../lib/errors";
+import { inWords } from "../lib/tasks";
 import { openForm, type Unsaved } from "./openForm";
 
 // What the pages of a Family Meeting share, above them: what a Member types, the lines that
@@ -16,12 +17,19 @@ import { openForm, type Unsaved } from "./openForm";
 export const MEETING_NOW_PATH = "/meetings/now";
 export const pastPath = (id: string): string => `/meetings/past/${id}`;
 
-// Asked before the words of an Agenda Item go.
-export const KEEP_NO_WORDS = "Delete for good what this says, and its lines? Decisions under it stay. The Backups of the app still have it for up to 30 nights.";
+// Asked before the words of an Agenda Item go. The Tasks that came of it have words of
+// their own, and are named, so that nobody thinks that those go too.
+export function keepNoWordsAsk(titles: readonly string[]): string {
+  const [those, them] = titles.length === 1 ? ["Its Task stays", "it"] : ["Its Tasks stay", "them"];
+  const tasks = titles.length === 0 ? "" : ` ${those}, with the words in ${them}: ${inWords(titles.map((title) => `“${title}”`))}. Delete ${them} under Tasks if you want.`;
+  return `Delete for good what this says, and its lines? Decisions under it stay.${tasks} The Backups of the app still have it for up to 30 nights.`;
+}
 
 // Said of what was typed in a Meeting that is over by now.
 export const NOT_ADDED = "You typed it, and did not add it. It can still go under what it was about.";
 
+export type MeetingTasks = NonNullable<FunctionReturnType<typeof api.familyMeeting.tasks>>;
+export type LookedBack = NonNullable<FunctionReturnType<typeof api.familyMeeting.lookBack>>;
 export type MeetingNow = NonNullable<FunctionReturnType<typeof api.familyMeeting.now>>;
 export type MeetingItem = MeetingNow["items"][number];
 export type MeetingRecord = FunctionReturnType<typeof api.familyMeeting.record>;
@@ -40,6 +48,43 @@ export const {
   isSame: (a, b) => a.text.trim() === b.text.trim() && a.isDecision === b.isDecision,
 });
 
+// --- The form that makes a Task of a line. -----------------------------------------------
+
+export type By = "next" | "tomorrow" | "none" | "other";
+// By the key of its line, with what that said. `place` is where on the page it was opened.
+export type OpenedAction = { _id: string; text: string; meeting: string; place: string; page: string };
+export const {
+  Provider: OpenActionProvider,
+  useOpen: useOpenAction,
+  useUnsaved: useUnsavedAction,
+} = openForm<OpenedAction, { title: string; assigneeId: string; by: By; day: string }>({
+  typedOf: (line) => ({ title: line?.text ?? "", assigneeId: "", by: "next", day: "" }),
+  isSame: (a, b) => a.title.trim() === b.title.trim() && a.assigneeId === b.assigneeId && a.by === b.by && a.day === b.day,
+});
+
+// Of the two, one is open at a time. One that is on its way holds something, whatever was
+// typed in it: its answer is said where it stands.
+export function useMeetingForms() {
+  const [line, action] = [useOpenLine(), useOpenAction()];
+  const isSaving = line.form?.saving === true || action.form?.saving === true;
+  return {
+    opened: line.form?.opened ?? action.form?.opened ?? null,
+    isSaving,
+    isUnsaved: line.unsaved || action.unsaved || isSaving,
+    close: () => {
+      line.close();
+      action.close();
+    },
+    // Of a Meeting that is gone. One that was opened since the press is left alone.
+    closeOf: (meeting: string) => {
+      if (line.form?.opened?.meeting === meeting) line.settle(line.form.opened, null);
+      if (action.form?.opened?.meeting === meeting) action.settle(action.form.opened, null);
+    },
+  };
+}
+// Said where a press would leave one of them behind.
+export const ONE_FORM = "Save or cancel what you are writing first.";
+
 // --- What is typed, and what is sent. ----------------------------------------------------
 
 // What is typed belongs to the place of the Meeting where it was begun.
@@ -47,18 +92,20 @@ export type Draft = { meeting: string; place: string; text: string };
 // A line that the server does not have yet, or refused, with why.
 export type Unsent = Draft & { key: string; kind: LineKind; error: string | null };
 // `at` is the part of the page where it was pressed, and what came of it is said there.
-type Said = { at: string; text: string };
+// `made` is the Task that came of it, for as long as this is said, to take it back.
+type Said = { at: string; text: string; made?: { meeting: string; task: string } };
 // Every phone gets the key of a line, so there is no time in it, as newKey.ts has.
 const lineKey = (): string => [...crypto.getRandomValues(new Uint8Array(12))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 
 type State = { draft: Draft | null; unsent: Unsent[]; running: { at: string; what: string } | null; problem: Said | null; news: Said | null; last: string | null };
-const TAKES_ITS_BUTTON_AWAY = ["lead", "words", "back", "end"];
+const TAKES_ITS_BUTTON_AWAY = ["lead", "words", "back", "end", "takeBack"];
 const NONE: State = { draft: null, unsent: [], running: null, problem: null, news: null, last: null };
 
 type Ways = {
   type: (draft: Draft) => void;
-  // Any number of lines can be on their way at once: each is a row of its own.
-  add: (kind: LineKind) => void;
+  // Any number of lines can be on their way at once: each is a row of its own. Gives back
+  // the line, and null when there is something wrong with it.
+  add: (kind: LineKind) => Unsent | null;
   // As a Decision too, where the Family keeps no Minutes.
   tryAgain: (key: string, kind?: LineKind) => void;
   letGo: (key: string) => void;
@@ -121,11 +168,13 @@ export function MeetingProvider({ children }: { children: ReactNode }) {
         try {
           fields = parseLine({ kind, text: draft?.text });
         } catch (err) {
-          return put({ news: null, problem: { at: "line", text: userMessage(err) } });
+          put({ news: null, problem: { at: "line", text: userMessage(err) } });
+          return null;
         }
         const line: Unsent = { ...draft!, ...fields, key: lineKey(), error: null };
         put({ draft: null, problem: null, news: null, unsent: [...now.current.unsent, line] });
         send(line);
+        return line;
       },
       tryAgain: (key, kind) => {
         const refused = now.current.unsent.find((one) => one.key === key && one.error !== null);

@@ -4,10 +4,10 @@ import { useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { parseLine } from "../../convex/lib/familyMeetingRules";
 import { LoadedCurrent, SaveProblem } from "../design/changedSince";
-import { useIsLost } from "../design/healthUi";
 import { userMessage } from "../lib/errors";
-import { MEETING_NOW_PATH, NOT_ADDED, pastPath, useMeeting, useOpenLine, type ShownLine, type Unsent } from "./openMeeting";
-import { LATE_MS } from "./shoppingChanges";
+import { cameOf, MakeTask, TaskForm, TaskMark, useActionHere } from "./MeetingTasks";
+import { OnItsWay } from "./OnItsWay";
+import { MEETING_NOW_PATH, NOT_ADDED, ONE_FORM, pastPath, useMeeting, useMeetingForms, useOpenLine, type MeetingTasks, type ShownLine, type Unsent } from "./openMeeting";
 
 // The lines of a Family Meeting, Minutes and Decisions, as somebody wrote them. No name is
 // with them. Whoever may change one has a button for it, which makes a form of its row.
@@ -19,24 +19,15 @@ const Line = ({ kind, text }: Pick<ShownLine, "kind" | "text">) => (
   </>
 );
 
-// A phone learns only after a while that its connection is gone. So this says "not sent"
-// as soon as an answer takes long.
-function OnItsWay() {
-  const [isLate, setIsLate] = useState(false);
-  const isLost = useIsLost();
-  useEffect(() => {
-    const timer = setTimeout(() => setIsLate(true), LATE_MS);
-    return () => clearTimeout(timer);
-  }, []);
-  return <span className="meta subline">{isLate || isLost ? "Not sent yet" : "Saving…"}</span>;
-}
+// `mayAny` for whoever may change some lines, whether or not one of these is among them, and
+// make a Task of each. `tasks` is what came of the lines of this Meeting.
+type LinesProps = { label: string; meeting: string; place: string; lines: readonly ShownLine[]; mayAny: boolean; tasks: MeetingTasks | null | undefined; unsent?: readonly Unsent[]; isWordless?: boolean };
 
-// `mayAny` for whoever may change some lines, whether or not one of these is among them.
-type LinesProps = { label: string; meeting: string; place: string; lines: readonly ShownLine[]; mayAny: boolean; unsent?: readonly Unsent[]; isWordless?: boolean };
-
-export function Lines({ label, meeting, place, lines, mayAny, unsent = [], isWordless = false }: LinesProps) {
-  const { form, unsaved, open } = useOpenLine();
+export function Lines({ label, meeting, place, lines, mayAny, tasks, unsent = [], isWordless = false }: LinesProps) {
+  const { form, open } = useOpenLine();
+  const { isUnsaved, close } = useMeetingForms();
   const { say, problem } = useMeeting();
+  const makes = useActionHere(meeting, place);
   const { pathname: page } = useLocation();
   const opens = useRef<HTMLButtonElement>(null);
   // Which lines this Member may change is a sign of who wrote them, and a phone lies on the
@@ -48,10 +39,14 @@ export function Lines({ label, meeting, place, lines, mayAny, unsent = [], isWor
   const isFormAlone = isFormHere && !lines.some(({ key }) => key === form.whose);
   // One that the server has is not said twice.
   const waits = unsent.filter(({ key, error }) => error === null && !lines.some((line) => line.key === key));
-  if (lines.length + waits.length === 0 && !isFormAlone) return null;
+  // In one list, so that a line which arrives keeps its row, and the form in it.
+  const rows: { line: ShownLine; isWaiting: boolean }[] = [...lines.map((line) => ({ line, isWaiting: false })), ...waits.map((line) => ({ line, isWaiting: true }))];
+  const isActionAlone = makes !== undefined && !rows.some(({ line }) => line.key === makes);
+  if (rows.length === 0 && !isFormAlone && !isActionAlone) return null;
 
   function change(line: ShownLine) {
-    if (unsaved && form?.whose !== line.key) return say({ problem: { at: line.key, text: "Save or cancel the other line that you are changing first." } });
+    if (isUnsaved) return say({ problem: { at: line.key, text: ONE_FORM } });
+    close();
     say(null);
     setIsChanging(false);
     open(line.key, { ...line, _id: line.key, meeting, place, page });
@@ -60,40 +55,42 @@ export function Lines({ label, meeting, place, lines, mayAny, unsent = [], isWor
   return (
     <div>
       <ul aria-label={label} className="list lines">
-        {lines.map((line) =>
+        {rows.map(({ line, isWaiting }) =>
           isFormHere && form.whose === line.key ? (
             <li key={line.key} className="item-form">
-              <LineForm now={line.version === undefined ? undefined : line} isWordless={isWordless} />
+              <LineForm now={line.version === undefined ? undefined : line} isWordless={isWordless} hasTask={cameOf(tasks, line.key)} />
             </li>
           ) : (
             <li key={line.key} className="item-row">
-              <span id={`line-${line.key}`} className="item-text">
-                <Line {...line} />
+              <span className="item-text">
+                <span id={`line-${line.key}`}>
+                  <Line {...line} />
+                </span>
+                {isWaiting && <OnItsWay />}
+                <TaskMark tasks={tasks} line={line.key} />
               </span>
               {isChanging && line.version !== undefined && (
                 <button type="button" aria-describedby={`line-${line.key}`} onClick={() => change(line)} className="btn btn-quiet btn-accent">
                   Change
                 </button>
               )}
+              {mayAny && !isChanging && <MakeTask tasks={tasks} meeting={meeting} place={place} line={line} />}
               {problem?.at === line.key && <p role="alert" className="form-msg alert-msg">{problem.text}</p>}
             </li>
           ),
         )}
         {isFormAlone && (
           <li className="item-form">
-            <LineForm now={undefined} isWordless={isWordless} />
+            <LineForm now={undefined} isWordless={isWordless} hasTask={false} />
           </li>
         )}
-        {waits.map((line) => (
-          <li key={line.key} className="item-row">
-            <span className="item-text">
-              <Line {...line} />
-              <OnItsWay />
-            </span>
+        {isActionAlone && (
+          <li className="item-form">
+            <TaskForm tasks={tasks} isGone />
           </li>
-        ))}
+        )}
       </ul>
-      {mayAny && lines.length > 0 && !isFormHere && (
+      {mayAny && lines.length > 0 && !isFormHere && makes === undefined && (
         <button ref={opens} type="button" aria-expanded={isChanging} onClick={() => setIsChanging(!isChanging)} className="btn btn-quiet btn-accent btn-inline">
           {isChanging ? "Done with changing" : "Change a line"}
         </button>
@@ -116,8 +113,8 @@ function useFocusAfterForm(opens: { current: HTMLElement | null }, isFormHere: b
 }
 
 // Changes a line in the place of its row. `now` is the line as it is now, and absent once
-// this Member cannot change it any more.
-function LineForm({ now, isWordless }: { now: ShownLine | undefined; isWordless: boolean }) {
+// this Member cannot change it any more. A Task that came of it has words of its own.
+function LineForm({ now, isWordless, hasTask }: { now: ShownLine | undefined; isWordless: boolean; hasTask: boolean }) {
   const { form, change, settle, load, close } = useOpenLine();
   const { say } = useMeeting();
   const send = useMutation(api.familyMeeting.changeLine);
@@ -152,7 +149,7 @@ function LineForm({ now, isWordless }: { now: ShownLine | undefined; isWordless:
     void run(async () => await send({ meeting, key, version: version!, ...parseLine({ kind: typed.isDecision ? "decision" : "minute", text: typed.text }) }), "changed");
   }
   function deleteIt() {
-    if (!saving && window.confirm("Delete this line for good?")) void run(async () => await remove({ meeting, key, version: version! }), "deleted");
+    if (!saving && window.confirm(`Delete this line for good?${hasTask ? " Its Task stays, with the words in it." : ""}`)) void run(async () => await remove({ meeting, key, version: version! }), "deleted");
   }
 
   const isGone = now === undefined && !saving;
@@ -183,6 +180,7 @@ function LineForm({ now, isWordless }: { now: ShownLine | undefined; isWordless:
           <span>It is a Decision</span>
         </label>
       )}
+      {hasTask && <p className="meta">Its Task stays as it is. You can change that under Tasks.</p>}
       {isGone ? (
         <p role="alert" className="form-msg alert-msg">You cannot change this line any more: somebody deleted it, or the Meeting is over. What you wrote is not saved.</p>
       ) : (

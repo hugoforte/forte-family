@@ -6,7 +6,7 @@ import { OpenDocumentProvider, useUnsavedDocument } from "./openDocument";
 import type { Unsaved } from "./openForm";
 import { OpenItemProvider, useUnsavedItem } from "./openItem";
 import { OpenMedicationProvider, useUnsavedMedication } from "./openMedication";
-import { MEETING_NOW_PATH, MeetingProvider, OpenLineProvider, useUnsavedLine, useUnsavedMeeting } from "./openMeeting";
+import { MEETING_NOW_PATH, MeetingProvider, OpenActionProvider, OpenLineProvider, useUnsavedAction, useUnsavedLine, useUnsavedMeeting } from "./openMeeting";
 import { OpenPasteProvider, PASTE_PATH, useUnsavedPaste } from "./openPaste";
 import { OpenProjectProvider, useUnsavedProject } from "./openProject";
 import { OpenRecipeProvider, pathOfRecipeForm, RecipePagesProvider, useUnsavedRecipe } from "./openRecipe";
@@ -43,10 +43,12 @@ export function OpenForms({ onUnsaved, children }: { onUnsaved: (unsaved: boolea
                                     <OpenDayProvider>
                                       <AgendaProvider>
                                         <OpenLineProvider>
-                                          <MeetingProvider>
-                                            <Watch onUnsaved={onUnsaved} />
-                                            {children}
-                                          </MeetingProvider>
+                                          <OpenActionProvider>
+                                            <MeetingProvider>
+                                              <Watch onUnsaved={onUnsaved} />
+                                              {children}
+                                            </MeetingProvider>
+                                          </OpenActionProvider>
                                         </OpenLineProvider>
                                       </AgendaProvider>
                                     </OpenDayProvider>
@@ -91,6 +93,7 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
   const agenda = useUnsavedAgenda();
   const meeting = useUnsavedMeeting();
   const line = useUnsavedLine();
+  const action = useUnsavedAction();
   // The page whose Ingredients are on their way to the Shopping List, or back.
   const fromRecipe = shopping?.bringing === SHOPPING_PASTE_PATH ? null : (shopping?.bringing ?? null);
   const forms: { form: Unsaved | null; what: string; pathname: string }[] = [
@@ -114,6 +117,8 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
     { form: useUnsavedDay(), what: "the day of the Family Meeting", pathname: MEETING_DAY_PATH },
     { form: meeting?.hasLines ? meeting : null, what: "the Family Meeting", pathname: MEETING_NOW_PATH },
     { form: line, what: "the Family Meeting", pathname: line?.form?.opened?.page ?? MEETING_NOW_PATH },
+    // One that is on its way holds something, also when nothing was typed in it.
+    { form: action && { ...action, unsaved: action.unsaved || action.form?.saving === true }, what: "the Family Meeting", pathname: action?.form?.opened?.page ?? MEETING_NOW_PATH },
   ].filter(({ form }) => form?.unsaved);
   const doses = useDoseChanges();
   const ticks = useUnsavedTicks();

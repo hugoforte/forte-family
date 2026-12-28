@@ -2,14 +2,15 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
-import { IMPROVE } from "../../convex/lib/familyMeetingRules";
+import { IMPROVE, LOOK_BACK } from "../../convex/lib/familyMeetingRules";
 import { NoConnection } from "../design/healthUi";
 import { ShowErrorMessage, useNow } from "../design/notices";
 import { meetingDay, placeName } from "../lib/meetings";
 import { Fold } from "./Fold";
 import { Lines } from "./MeetingLines";
+import { TaskNews, titlesOf, WhoDoesWhat } from "./MeetingTasks";
 import { MEETINGS_PATH, useAgenda } from "./openAgenda";
-import { KEEP_NO_WORDS, MEETING_NOW_PATH, useMeeting, useOpenLine, type MeetingRecord } from "./openMeeting";
+import { keepNoWordsAsk, MEETING_NOW_PATH, useMeeting, useMeetingForms, type MeetingRecord, type MeetingTasks } from "./openMeeting";
 
 // A Family Meeting that is over: what it decided first, and what was said behind a button.
 // Every Member reads it, and a Parent alone changes it.
@@ -28,13 +29,14 @@ export function PastMeeting() {
 function Content({ id }: { id: string }) {
   const { running, news, leave } = useMeeting();
   useEffect(() => leave, [leave]);
-  const { form } = useOpenLine();
+  const { opened, isSaving } = useMeetingForms();
   // Once it is deleted this page is about to go, and asks for it no more.
   const [isDeleted, setIsDeleted] = useState(false);
   const isDeleting = isDeleted || running?.what === "deleteAll" || running?.what === "undo";
   const record = useQuery(api.familyMeeting.record, isDeleting ? "skip" : { meeting: id });
+  const tasks = useQuery(api.familyMeeting.tasks, isDeleting ? "skip" : { meeting: id });
   const now = useNow();
-  const [isOpen, setIsOpen] = useState(form?.opened?.meeting === id);
+  const [isOpen, setIsOpen] = useState(opened?.meeting === id);
   if (record === undefined) {
     return (
       <>
@@ -50,7 +52,7 @@ function Content({ id }: { id: string }) {
         <h1 tabIndex={-1}>Family Meeting</h1>
         <p className="lede">{meetingDay(record.startedAt, now)}</p>
       </div>
-      <NoConnection saving={(running !== null || form?.saving === true) && "Not sent yet: there is no connection. It is sent as soon as there is one: keep this page open."} />
+      <NoConnection saving={(running !== null || isSaving) && "Not sent yet: there is no connection. It is sent as soon as there is one: keep this page open."} />
       {record.isOn && (
         <Link to={MEETING_NOW_PATH} className="btn btn-primary btn-block">
           It is under way: go to the Meeting
@@ -71,19 +73,27 @@ function Content({ id }: { id: string }) {
           </ul>
         )}
       </div>
+      {tasks && tasks.tasks.length + tasks.asked.length > 0 && (
+        <div className="section">
+          <WhoDoesWhat tasks={tasks} level="h2" />
+        </div>
+      )}
       <Fold name="What we talked about" isOpen={isOpen} onToggle={setIsOpen}>
-        <Said record={record} />
+        <Said record={record} tasks={tasks} />
+        <TaskNews />
         {news?.at === "line" && <p role="status" className="form-msg status-msg">{news.text}</p>}
       </Fold>
       <p className="meta">No line says who wrote it. {record.mayChange ? "Only a Parent can change what is here." : record.isOn ? "" : "If something should not stay here, tell a Parent: a Parent can change or delete it."}</p>
-      {record.mayChange && <Delete id={id} onDeleted={() => setIsDeleted(true)} />}
+      {record.mayChange && <Delete id={id} hasTasks={Boolean(tasks?.tasks.length)} onDeleted={() => setIsDeleted(true)} />}
     </>
   );
 }
 
-function Said({ record }: { record: MeetingRecord }) {
-  const improves = record.lines.some(({ place }) => place === IMPROVE);
-  const places = [...record.items.map(({ key }) => key), ...(improves ? [IMPROVE] : [])];
+type Tasks = MeetingTasks | null | undefined;
+
+function Said({ record, tasks }: { record: MeetingRecord; tasks: Tasks }) {
+  const written = (at: string) => (record.lines.some(({ place }) => place === at) ? [at] : []);
+  const places = [...written(LOOK_BACK), ...record.items.map(({ key }) => key), ...written(IMPROVE)];
   if (places.length === 0) return <p className="meta">Nothing.</p>;
   return places.map((place) => {
     const item = record.items.find(({ key }) => key === place);
@@ -93,14 +103,14 @@ function Said({ record }: { record: MeetingRecord }) {
       <div key={place} data-at={place} className="card">
         <h3 dir="auto" className="row-title event-text">{placeName(place, record.items)}</h3>
         {isWordless && <p className="meta">We keep no words of this.</p>}
-        <Lines label="What we wrote down" meeting={record.id} place={place} lines={lines} mayAny={record.mayChange} isWordless={isWordless} />
-        {record.mayChange && item && !isWordless && <ItemOptions meeting={record.id} item={place} hasLines={lines.length > 0} />}
+        <Lines label="What we wrote down" meeting={record.id} place={place} lines={lines} mayAny={record.mayChange} tasks={tasks} isWordless={isWordless} />
+        {record.mayChange && item && !isWordless && <ItemOptions meeting={record.id} item={place} hasLines={lines.length > 0} titles={titlesOf(tasks, lines)} />}
       </div>
     );
   });
 }
 
-function ItemOptions({ meeting, item, hasLines }: { meeting: string; item: string; hasLines: boolean }) {
+function ItemOptions({ meeting, item, hasLines, titles }: { meeting: string; item: string; hasLines: boolean; titles: string[] }) {
   const { run, running, problem } = useMeeting();
   const keepNoWords = useMutation(api.familyMeeting.keepNoWords);
   const bringBack = useMutation(api.familyMeeting.bringBack);
@@ -108,7 +118,7 @@ function ItemOptions({ meeting, item, hasLines }: { meeting: string; item: strin
   const isRunning = (what: string) => running?.at === item && running.what === what;
   return (
     <div className="agenda-options">
-      <button type="button" aria-disabled={running !== null} onClick={() => window.confirm(KEEP_NO_WORDS) && press("words", () => keepNoWords({ meeting, item }))} className="btn btn-danger btn-inline">
+      <button type="button" aria-disabled={running !== null} onClick={() => window.confirm(keepNoWordsAsk(titles)) && press("words", () => keepNoWords({ meeting, item }))} className="btn btn-danger btn-inline">
         {isRunning("words") ? "Saving…" : "Keep no words of this"}
       </button>
       {!hasLines && (
@@ -121,21 +131,22 @@ function ItemOptions({ meeting, item, hasLines }: { meeting: string; item: strin
   );
 }
 
+const TASKS_STAY = " The Tasks that came of it stay, under Tasks.";
 const UNDO = "Delete this Meeting and what was written in it, and put all that it was about back on the agenda?";
 const DELETE = "Delete this Meeting for good, with its Decisions and all that it was about? The Backups of the app still have it for up to 30 nights.";
 
-function Delete({ id, onDeleted }: { id: string; onDeleted: () => void }) {
+function Delete({ id, hasTasks, onDeleted }: { id: string; hasTasks: boolean; onDeleted: () => void }) {
   const { run, running, problem } = useMeeting();
-  const { form, settle } = useOpenLine();
+  const { closeOf } = useMeetingForms();
   const { say } = useAgenda();
   const remove = useMutation(api.familyMeeting.remove);
   const navigate = useNavigate();
   async function press(what: "undo" | "deleteAll") {
-    if (running || !window.confirm(what === "undo" ? UNDO : DELETE)) return;
+    if (running || !window.confirm(`${what === "undo" ? UNDO : DELETE}${hasTasks ? TASKS_STAY : ""}`)) return;
     await run({ at: "delete", what }, async () => {
       const done = await remove({ meeting: id, keepsItems: what === "undo" });
-      // A line of it that was being changed is gone too.
-      if (form?.opened?.meeting === id) settle(form.opened, null);
+      // A line of it that was being changed, or made a Task, is gone too.
+      closeOf(id);
       say({ news: { at: "meeting", text: what === "undo" ? "The Meeting is deleted, and what it was about is on the agenda again." : "The Meeting is deleted." } });
       onDeleted();
       void navigate(MEETINGS_PATH, { replace: true });

@@ -1,16 +1,17 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
-import { END, IMPROVE, following, isUnderWay } from "../../convex/lib/familyMeetingRules";
+import { END, IMPROVE, LOOK_BACK, following, isUnderWay } from "../../convex/lib/familyMeetingRules";
 import { PageMessage } from "../design/changedSince";
 import { NoConnection } from "../design/healthUi";
 import { ShowErrorMessage, useNow } from "../design/notices";
 import { minutesSoFar, placeName } from "../lib/meetings";
 import { LeftOver, Lines } from "./MeetingLines";
+import { LeftTask, LookBack, MakeTask, TaskForm, TaskMark, TaskNews, titlesOf, useActionHere, WhoDoesWhat } from "./MeetingTasks";
 import { MEETINGS_PATH, useAgenda } from "./openAgenda";
-import { KEEP_NO_WORDS, pastPath, useMeeting, useOpenLine, type MeetingNow as Now } from "./openMeeting";
+import { keepNoWordsAsk, ONE_FORM, pastPath, useMeeting, useMeetingForms, useOpenAction, type LookedBack, type MeetingNow as Now, type MeetingTasks } from "./openMeeting";
 import { ScreenOn } from "./ScreenOn";
 
 // The Family Meeting that is under way. Whoever leads moves it on with one thumb, and every
@@ -36,6 +37,7 @@ export function MeetingNow({ viewer }: { viewer: Doc<"members"> }) {
 function Content({ isParent }: { isParent: boolean }) {
   const answer = useQuery(api.familyMeeting.now, {});
   const { saw, unsent } = useMeeting();
+  const { isSaving } = useMeetingForms();
   const time = useNow(String(answer?.lastChangeAt ?? ""));
   // The server says nothing new when six silent hours are over: that is seen here.
   const now = answer && !isUnderWay(answer, time) ? null : answer;
@@ -45,8 +47,9 @@ function Content({ isParent }: { isParent: boolean }) {
   }, [id, saw]);
   return (
     <>
-      <NoConnection saving={unsent.some(({ error }) => error === null) && "There is no connection. What you wrote is sent as soon as there is one: keep this page open."} />
+      <NoConnection saving={(unsent.some(({ error }) => error === null) || isSaving) && "There is no connection. What you wrote is sent as soon as there is one: keep this page open."} />
       <LeftOver now={id} />
+      <LeftTask now={id} />
       {now === undefined ? <p role="status" className="meta">Loading…</p> : now === null ? <Over /> : <UnderWay now={now} isParent={isParent} time={time} />}
     </>
   );
@@ -77,26 +80,32 @@ function Over() {
 // --- While one is. ------------------------------------------------------------------------
 
 // Whether somebody typed something for this Meeting and did not add or save it: it would
-// stay behind with nobody to look at it. A line of a past Meeting that is being changed
-// waits on its own page.
+// stay behind with nobody to look at it. A form about a line of a past Meeting waits on its
+// own page.
 function useTyped(meeting: string) {
   const { draft, hasDraft } = useMeeting();
-  const { form, unsaved, close } = useOpenLine();
-  const isFormHere = form?.opened?.meeting === meeting;
-  return { isTyped: (hasDraft && draft?.meeting === meeting) || (isFormHere && unsaved), closeForm: () => void (isFormHere && close()) };
+  const { opened, isSaving, isUnsaved, close } = useMeetingForms();
+  const isFormHere = opened?.meeting === meeting;
+  return {
+    formAt: isFormHere ? opened!.place : undefined,
+    isTyped: (hasDraft && draft?.meeting === meeting) || (isFormHere && isUnsaved),
+    isSaving: isFormHere && isSaving,
+    closeForm: () => void (isFormHere && close()),
+  };
 }
 const TYPED_FIRST = "You typed something and did not add it yet. Add it, or clear it, first.";
+const ON_ITS_WAY = "Something you wrote is still on its way. Wait a moment.";
 
 function UnderWay({ now, isParent, time }: { now: Now; isParent: boolean; time: number }) {
   const { draft, hasDraft, letGo } = useMeeting();
-  const { form } = useOpenLine();
-  const { isTyped, closeForm } = useTyped(now.id);
+  const { formAt, isTyped, isSaving, closeForm } = useTyped(now.id);
+  const back = useQuery(api.familyMeeting.lookBack, {});
   const [lookAt, setLookAt] = useState<string | null>(null);
   const name = (place: string | undefined) => (place === undefined ? undefined : placeName(place, now.items));
 
   // Somebody who types stays where they are, whatever the Meeting goes on to. Whoever leads
   // is where the Meeting is.
-  const typing = hasDraft && draft?.meeting === now.id ? draft.place : form?.opened?.meeting === now.id ? form.opened.place : undefined;
+  const typing = hasDraft && draft?.meeting === now.id ? draft.place : formAt;
   const looking = now.youLead || lookAt === null || name(lookAt) === undefined ? undefined : lookAt;
   const place = typing ?? looking ?? now.at;
   const isElsewhere = place !== now.at;
@@ -105,6 +114,8 @@ function UnderWay({ now, isParent, time }: { now: Now; isParent: boolean; time: 
   }, [lookAt, now.at, now.youLead]);
 
   function goAlong() {
+    // It can still be refused, and then what was typed is there.
+    if (isSaving) return;
     if (isTyped && !window.confirm("Let go of what you typed?")) return;
     if (typing !== undefined) {
       letGo("draft");
@@ -123,18 +134,18 @@ function UnderWay({ now, isParent, time }: { now: Now; isParent: boolean; time: 
               <p role="status" className="meta">
                 {typing === undefined ? "You are looking at something else." : "The Meeting went on. This stays here until you are done."} It is at: <span dir="auto">{name(now.at) ?? "something that is off the agenda"}</span>
               </p>
-              <button type="button" onClick={goAlong} className="btn btn-secondary btn-block">
-                Back to where we are
+              <button type="button" aria-disabled={isSaving} onClick={goAlong} className="btn btn-secondary btn-block">
+                {isSaving ? "Saving…" : "Back to where we are"}
               </button>
             </div>
           )}
           {/* Said to whoever hears the page, as the others see it change. */}
           {!isElsewhere && <p role="status" className="sr-only">The Meeting is at: {name(now.at) ?? "something that is off the agenda"}</p>}
-          <Place key={place ?? "gone"} now={now} isParent={isParent} place={place} />
+          <Place key={place ?? "gone"} now={now} isParent={isParent} place={place} back={back} />
           {now.youLead && <LeadBar now={now} />}
         </div>
         <div className="col">
-          <Agenda now={now} place={place} onLook={setLookAt} />
+          <Agenda now={now} place={place} looksBack={Boolean(back) || now.at === LOOK_BACK || place === LOOK_BACK} onLook={setLookAt} />
           <ScreenOn />
         </div>
       </div>
@@ -167,8 +178,11 @@ function Leader({ now, time }: { now: Now; time: number }) {
 
 // --- What the Meeting is at. -----------------------------------------------------------------
 
-function Place({ now, isParent, place }: { now: Now; isParent: boolean; place: string | undefined }) {
+type PlaceProps = { now: Now; isParent: boolean; place: string | undefined; back: LookedBack | null | undefined };
+
+function Place({ now, isParent, place, back }: PlaceProps) {
   const lines = useQuery(api.familyMeeting.lines, place === undefined || place === END ? "skip" : { meeting: now.id, place });
+  const tasks = useQuery(api.familyMeeting.tasks, { meeting: now.id });
   const { unsent, news, leave } = useMeeting();
   useEffect(() => leave, [leave]);
   if (place === undefined) {
@@ -178,29 +192,50 @@ function Place({ now, isParent, place }: { now: Now; isParent: boolean; place: s
       </div>
     );
   }
-  if (place === END) return <TheEnd now={now} />;
+  if (place === END) return <TheEnd now={now} tasks={tasks} />;
   const item = now.items.find(({ key }) => key === place);
   const isWordless = item?.isWordless === true;
   const waits = unsent.filter((line) => line.meeting === now.id && line.place === place);
   return (
     <div className="card" data-at={place}>
       <h2 dir="auto" className="meeting-item">{placeName(place, now.items)}</h2>
+      {place === LOOK_BACK && <WhatWeSaid back={back} mayRead={tasks !== null} />}
       {place === IMPROVE && <p className="lede">What went well? What do we want to change?</p>}
       {isWordless && <p className="meta">We keep no words of this.</p>}
       {lines === undefined && <p role="status" className="meta">Loading…</p>}
-      {(lines !== undefined || waits.length > 0) && <Lines label="What we wrote down" meeting={now.id} place={place} lines={lines ?? []} mayAny={now.mayWrite} unsent={waits} isWordless={isWordless} />}
+      {(lines !== undefined || waits.length > 0) && <Lines label="What we wrote down" meeting={now.id} place={place} lines={lines ?? []} mayAny={now.mayWrite} tasks={tasks} unsent={waits} isWordless={isWordless} />}
       {news?.at === "line" && <PageMessage message={news.text} takesFocus />}
-      {now.mayWrite ? <AddLine meeting={now.id} place={place} isWordless={isWordless} /> : <p className="meta">You can follow here, and not write: a Parent sets that under Access.</p>}
-      {item && now.mayWrite && <Options now={now} isParent={isParent} place={place} isTalked={item.isTalked} isWordless={isWordless} hasLines={lines === undefined || lines.length > 0} />}
+      <TaskNews />
+      {now.mayWrite ? <AddLine meeting={now.id} place={place} isWordless={isWordless} mayMake={tasks ? tasks.add !== "refuse" : false} /> : <p className="meta">You can follow here, and not write: a Parent sets that under Access.</p>}
+      {item && now.mayWrite && (
+        <Options now={now} isParent={isParent} place={place} isTalked={item.isTalked} isWordless={isWordless} hasLines={lines === undefined || lines.length > 0} titles={titlesOf(tasks, lines ?? [])} />
+      )}
     </div>
   );
 }
 
+function WhatWeSaid({ back, mayRead }: { back: LookedBack | null | undefined; mayRead: boolean }) {
+  if (back) return <LookBack back={back} />;
+  if (back === undefined) return <p role="status" className="meta">Loading…</p>;
+  return <p className="meta">{mayRead ? "Nothing is left of it." : "This is about the Tasks that came of the last Meeting. Your Access to Tasks is Off, so they are not on this phone."}</p>;
+}
+
 const ENTER_ADDS_NONE = 'We keep no words of this. Is it a Decision? Then press "Add it as a Decision".';
 
-function AddLine({ meeting, place, isWordless }: { meeting: string; place: string; isWordless: boolean }) {
+function AddLine({ meeting, place, isWordless, mayMake }: { meeting: string; place: string; isWordless: boolean; mayMake: boolean }) {
   const { draft, type, add, say, problem } = useMeeting();
+  const { open } = useOpenAction();
+  const { isUnsaved, close } = useMeetingForms();
+  const { pathname: page } = useLocation();
   const typed = draft?.meeting === meeting && draft.place === place ? draft.text : "";
+  // The line is written down, and the form for its Task is open.
+  function addAsTask() {
+    if (isUnsaved) return say({ problem: { at: "line", text: ONE_FORM } });
+    const line = add(isWordless ? "decision" : "minute");
+    if (!line) return;
+    close();
+    open(line.key, { _id: line.key, text: line.text, meeting, place, page });
+  }
   return (
     <form onSubmit={(e) => e.preventDefault()} autoComplete="off" aria-label="Write it down" className="form">
       <label className="field">
@@ -232,15 +267,22 @@ function AddLine({ meeting, place, isWordless }: { meeting: string; place: strin
         <button type="button" onClick={() => add("decision")} className="btn btn-secondary">
           Add it as a Decision
         </button>
+        {mayMake && (
+          <button type="button" onClick={addAsTask} className="btn btn-secondary">
+            Add it as a Task
+          </button>
+        )}
       </div>
       <p id="line-help" className="meta">Everyone reads it, now and later, with no name. Whoever wrote it and the Parents can change it.</p>
     </form>
   );
 }
 
+type OptionsProps = { now: Now; isParent: boolean; place: string; isTalked: boolean; isWordless: boolean; hasLines: boolean; titles: string[] };
+
 // For whoever leads. The words of others go by a Parent alone, who has these also once the
 // Meeting is over.
-function Options({ now, isParent, place, isTalked, isWordless, hasLines }: { now: Now; isParent: boolean; place: string; isTalked: boolean; isWordless: boolean; hasLines: boolean }) {
+function Options({ now, isParent, place, isTalked, isWordless, hasLines, titles }: OptionsProps) {
   const { run, running, problem } = useMeeting();
   const [isOpen, setIsOpen] = useState(false);
   const keepNoWords = useMutation(api.familyMeeting.keepNoWords);
@@ -257,10 +299,10 @@ function Options({ now, isParent, place, isTalked, isWordless, hasLines }: { now
         <div role="group" aria-label="Options" className="section">
           {isParent ? (
             <>
-              <button type="button" aria-disabled={running !== null} aria-describedby="no-words" onClick={() => window.confirm(KEEP_NO_WORDS) && press("words", () => keepNoWords(args))} className="btn btn-danger btn-inline">
+              <button type="button" aria-disabled={running !== null} aria-describedby="no-words" onClick={() => window.confirm(keepNoWordsAsk(titles)) && press("words", () => keepNoWords(args))} className="btn btn-danger btn-inline">
                 {running?.what === "words" ? "Saving…" : "Keep no words of this"}
               </button>
-              <p id="no-words" className="meta">What it says and its lines are deleted. Decisions stay.</p>
+              <p id="no-words" className="meta">What it says and its lines are deleted. Decisions stay, and Tasks with the words in them.</p>
             </>
           ) : (
             <p className="meta">Should no words of this stay? Ask a Parent: a Parent who leads can delete them, and any Parent once the Meeting is over.</p>
@@ -278,12 +320,14 @@ function Options({ now, isParent, place, isTalked, isWordless, hasLines }: { now
 }
 
 // To read out what was decided, and to see what still waits.
-function TheEnd({ now }: { now: Now }) {
+function TheEnd({ now, tasks }: { now: Now; tasks: MeetingTasks | null | undefined }) {
   const record = useQuery(api.familyMeeting.record, { meeting: now.id });
-  const { unsent } = useMeeting();
+  const { unsent, problem } = useMeeting();
+  const makes = useActionHere(now.id, END);
   const waits = now.items.filter(({ isTalked }) => !isTalked);
   if (record === undefined) return <p role="status" className="meta">Loading…</p>;
   const decided = record.lines.filter(({ kind }) => kind === "decision");
+  const isActionAlone = makes !== undefined && !decided.some(({ key }) => key === makes);
   return (
     <div className="card" data-at={END}>
       <h2 className="meeting-item">What we decided</h2>
@@ -292,13 +336,21 @@ function TheEnd({ now }: { now: Now }) {
       ) : (
         <ul aria-label="What we decided" className="list lines">
           {decided.map(({ key, place, text }) => (
-            <li key={key} className="stack">
-              <span dir="auto">{text}</span>
-              <span dir="auto" className="meta cut">{placeName(place, record.items)}</span>
+            <li key={key} className="item-row">
+              <span className="item-text">
+                <span dir="auto" id={`line-${key}`}>{text}</span>
+                <span dir="auto" className="meta subline">{placeName(place, record.items)}</span>
+                <TaskMark tasks={tasks} line={key} />
+              </span>
+              {now.mayWrite && <MakeTask tasks={tasks} meeting={now.id} place={END} line={{ key, text }} />}
+              {problem?.at === key && <p role="alert" className="form-msg alert-msg">{problem.text}</p>}
             </li>
           ))}
         </ul>
       )}
+      {isActionAlone && <TaskForm tasks={tasks} isGone />}
+      <TaskNews />
+      <WhoDoesWhat tasks={tasks} level="h3" />
       {unsent.some(({ meeting, error }) => meeting === now.id && error === null) && <p className="meta">Something that you wrote is still on its way.</p>}
       {waits.length > 0 && (
         <>
@@ -321,12 +373,13 @@ function LeadBar({ now }: { now: Now }) {
   const { run, running, problem, say } = useMeeting();
   const goOn = useMutation(api.familyMeeting.goOn);
   const end = useMutation(api.familyMeeting.end);
-  const { isTyped, closeForm } = useTyped(now.id);
+  const { isTyped, isSaving, closeForm } = useTyped(now.id);
   const at = now.items.find(({ key }) => key === now.at);
   const waits = at?.isTalked === false;
   const next = now.at === undefined || now.at === END ? undefined : placeName(following(now.items, now.at), now.items);
 
   function press(what: string, send: () => Promise<{ status: string }>) {
+    if (isSaving) return say({ problem: { at: "bar", text: ON_ITS_WAY } });
     if (isTyped) return say({ problem: { at: "bar", text: TYPED_FIRST } });
     closeForm();
     return run({ at: what === "end" ? "end" : "bar", what }, send);
@@ -368,13 +421,15 @@ function LeadBar({ now }: { now: Now }) {
 
 // Every place of the Meeting. A press of whoever leads takes everyone there. Anybody else
 // looks alone.
-function Agenda({ now, place, onLook }: { now: Now; place: string | undefined; onLook: (place: string) => void }) {
+function Agenda({ now, place, looksBack, onLook }: { now: Now; place: string | undefined; looksBack: boolean; onLook: (place: string) => void }) {
   const { run, running, problem, say } = useMeeting();
-  const { isTyped, closeForm } = useTyped(now.id);
+  const { isTyped, isSaving, closeForm } = useTyped(now.id);
   const goOn = useMutation(api.familyMeeting.goOn);
-  const stops = [...now.items, { key: IMPROVE, isTalked: false }, { key: END, isTalked: false }];
+  const fixed = (key: string) => ({ key, isTalked: false });
+  const stops = [...(looksBack ? [fixed(LOOK_BACK)] : []), ...now.items, fixed(IMPROVE), fixed(END)];
 
   function press(to: string) {
+    if (isSaving) return say({ problem: { at: "agenda", text: ON_ITS_WAY } });
     if (isTyped) return say({ problem: { at: "agenda", text: TYPED_FIRST } });
     if (running) return;
     closeForm();

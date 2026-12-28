@@ -540,6 +540,10 @@
   /* In a card the lines begin where its heading does, and the form keeps its edge. */
   .card .lines > .item-row > .item-text { padding-left: 0; }
   .card .lines > .item-form { padding: 0.75rem 8px; }
+  /* The form of a Task, under the line that it comes of. */
+  .item-row > .action-form { flex: 1 1 100%; min-width: 0; padding: 0.25rem 0 0.75rem min(1rem, 16px); }
+  .card .lines > .item-row > .action-form { padding-left: 0; }
+  .action-link { display: flex; align-items: center; min-height: 2.75rem; min-width: 0; overflow-wrap: anywhere; color: var(--ff-accent); }
   .decision-mark { display: block; font-size: 0.8125rem; line-height: 1.125rem; color: var(--ff-accent); }
   .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .agenda-stop { display: block; width: 100%; min-height: 3rem; padding: 0.5rem 0.375rem 0.5rem 1rem; text-align: left; overflow-wrap: anywhere; }
