@@ -4,6 +4,7 @@ import { useAction, useConvexAuth, useQuery } from "convex/react";
 import { api } from "../convex/_generated/api";
 import { AppShell } from "./design/AppShell";
 import { Loading } from "./design/Loading";
+import { KeepMenu } from "./design/notices";
 import { loadAnew, useSignedOutSince } from "./lib/signedOut";
 import { SignIn } from "./pages/SignIn";
 import { NotAMember } from "./pages/NotAMember";
@@ -87,7 +88,12 @@ function SignInGate() {
       </>
     );
   }
-  return <MemberGate onUnsaved={setUnsaved} />;
+  // Inside of the gate, so a session that ends still leads to the sign-in.
+  return (
+    <KeepMenu isApp>
+      <MemberGate onUnsaved={setUnsaved} />
+    </KeepMenu>
+  );
 }
 
 // Shows the app to a sign-in linked to its Member. A sign-in not linked yet

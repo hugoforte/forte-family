@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { Link, matchPath, useLocation, useNavigate, useNavigationType } from "react-router-dom";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation, useQueries, type RequestForQueries } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { useAuth } from "@workos-inc/authkit-react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
@@ -18,7 +19,7 @@ import { DeviceSync } from "./DeviceSync";
 import { Icon } from "./Icon";
 import { Loading } from "./Loading";
 import { MainNav } from "./MainNav";
-import { KeepMenu } from "./notices";
+import { KeepMenu, ShowNothingOnError } from "./notices";
 import { SignInSetupWarning } from "./SignInSetupWarning";
 import { ThemeSync } from "./ThemeSync";
 import { WorkerWarning } from "./WorkerWarning";
@@ -105,12 +106,19 @@ function backFrom(pathname: string, state: unknown, isParent: boolean): Back | u
 }
 const toParents = (at?: string): Back => ({ to: PARENTS_PATH, label: "Meetings", ...(at && { state: { at } }) });
 
+// Not useQuery, which throws: the menu, the page and what is typed would go for want of a name.
+const FAMILY: RequestForQueries = { family: { query: api.family.get, args: {} } };
+function useFamily() {
+  const family = useQueries(FAMILY).family as FunctionReturnType<typeof api.family.get> | Error | undefined;
+  return family instanceof Error ? undefined : family;
+}
+
 // Phone first: one column, with the navigation as a tab bar at the bottom.
 // From 1024px the navigation is a rail beside the page (MainNav). It comes
 // first in the page, so a keyboard and a screen reader meet it before the
 // content, after a link that skips it.
 export function AppShell({ viewer, children }: { viewer: Doc<"members">; children: ReactNode }) {
-  const family = useQuery(api.family.get, {});
+  const family = useFamily();
   const { signOut } = useAuth();
   const forgetDevice = useMutation(api.push.unsubscribe);
   const { pathname, state } = useLocation();
@@ -215,7 +223,9 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
             <SignInSetupWarning />
           </>
         )}
-        <DeviceSync memberId={viewer._id} />
+        <ShowNothingOnError what="setting of this device's notifications">
+          <DeviceSync memberId={viewer._id} />
+        </ShowNothingOnError>
         <ThemeSync own={viewer.theme} family={family} />
         <main ref={main} id="content" tabIndex={-1}>
           <KeepMenu>{children}</KeepMenu>

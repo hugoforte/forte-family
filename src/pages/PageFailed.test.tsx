@@ -28,6 +28,7 @@ vi.mock("./Activity", async () => {
 });
 
 const OURS = "Something went wrong on our side. Try again in a moment, or open another page.";
+const NEWER = "If it keeps failing, save what you wrote on other pages. Then close the app and open it again: there may be a newer version of it.";
 const fault = () => new Error("[CONVEX Q(activity:list)] [Request ID: 0123456789abcdef] Server Error");
 const heading = () => screen.queryAllByRole("heading", { level: 1 }).map((one) => one.textContent);
 const alerts = () => screen.queryAllByRole("alert").map((one) => one.textContent);
@@ -76,7 +77,7 @@ describe("a page that fails", () => {
     const first = screen.getByRole("alert");
     again().focus();
     await act(async () => void fireEvent.click(again()));
-    expect(alerts()).toEqual([OURS]);
+    expect(alerts()).toEqual([`${OURS} ${NEWER}`]);
     expect(screen.getByRole("alert")).not.toBe(first);
     expect(screen.getByRole("alert")).toHaveFocus();
   });
@@ -92,7 +93,7 @@ describe("a page that fails", () => {
     ofMenu().focus();
     page.error = fault();
     refresh();
-    expect(alerts()).toEqual([OURS]);
+    expect(alerts()).toEqual([`${OURS} ${NEWER}`]);
     expect(ofMenu()).toHaveFocus();
   });
 
@@ -133,6 +134,17 @@ describe("a page that fails", () => {
     expect(screen.getByRole("textbox", { name: "Task" })).toHaveValue("Take out both bins");
   });
 
+  it("says how to get a newer app once it failed again, and not on another page", async () => {
+    page.error = fault();
+    const router = show();
+    await act(async () => void fireEvent.click(again()));
+    await act(async () => void fireEvent.click(again()));
+    expect(alerts()).toEqual([`${OURS} ${NEWER}`]);
+    await go(router, "/tasks");
+    await go(router, "/activity");
+    expect(alerts()).toEqual([OURS]);
+  });
+
   it("gives way to the sign-in once the session ended, and is gone after it", async () => {
     show();
     page.error = new Error("Not signed in, or not a Member of this Family");
@@ -145,5 +157,43 @@ describe("a page that fails", () => {
     backend.signedIn = true;
     refresh();
     expect(heading()).toEqual(["Activity"]);
+  });
+});
+
+describe("what fails outside of the pages", () => {
+  it("leaves the menu, the page and what is typed when the name of the Family or the notifications do not load", async () => {
+    show("/tasks/task/bins");
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Change" })));
+    fireEvent.change(screen.getByRole("textbox", { name: "Task" }), { target: { value: "Take out both bins" } });
+    for (const name of ["family:get", "push:config"]) {
+      backend.answers = { [name]: new Error("[CONVEX Q(family:get)] [Request ID: 0123456789abcdef] Server Error") };
+      refresh();
+      expect(ofMenu()).toBeInTheDocument();
+      expect(screen.getByRole("textbox", { name: "Task" })).toHaveValue("Take out both bins");
+      expect(alerts()).toEqual([]);
+    }
+  });
+
+  it("says that the app can't be shown, and shows it again after the press", async () => {
+    show();
+    backend.answers = { "members:viewer": fault() };
+    refresh();
+    expect(heading()).toEqual(["The app can't be shown now"]);
+    expect(alerts()).toEqual(["Something went wrong on our side. Try again in a moment."]);
+    expect(screen.getByRole("alert")).toHaveFocus();
+    await act(async () => void fireEvent.click(again()));
+    expect(alerts()).toEqual(["Something went wrong on our side. Try again in a moment. If it keeps failing, close the app and open it again: there may be a newer version of it."]);
+    backend.answers = {};
+    await act(async () => void fireEvent.click(again()));
+    expect(heading()).toEqual(["Activity"]);
+  });
+
+  it("gives way to the sign-in too", () => {
+    backend.answers = { "members:viewer": fault() };
+    show();
+    backend.signedIn = false;
+    refresh();
+    expect(screen.getByRole("button", { name: /Sign in/ })).toBeInTheDocument();
+    expect(alerts()).toEqual([]);
   });
 });

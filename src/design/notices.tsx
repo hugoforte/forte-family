@@ -38,48 +38,56 @@ export class ShowErrorMessage extends Component<{ children: ReactNode }, { error
   }
 }
 
-type Failed = { error: unknown; at: string };
+type Failed = { error: unknown; tries: number; at: string };
 
 // Around the pages, inside the menu: one that fails leaves the menu and every form that
 // waits elsewhere, and what it says goes when another page is opened. `at` is where the app
 // stands. Not a key, which would make a page anew at each step to another address of its own.
-class PageBoundary extends Component<{ at: string; children: ReactNode }, Failed> {
-  state: Failed = { error: null, at: this.props.at };
+// `isApp` around the menu too, for what fails outside of the pages.
+class PageBoundary extends Component<{ at: string; isApp: boolean; children: ReactNode }, Failed> {
+  state: Failed = { error: null, tries: 0, at: this.props.at };
 
   static getDerivedStateFromError(error: unknown) {
     return { error };
   }
 
   static getDerivedStateFromProps({ at }: { at: string }, state: Failed) {
-    return at === state.at ? null : { error: null, at };
+    return at === state.at ? null : { error: null, tries: 0, at };
   }
 
   render() {
-    const { error } = this.state;
+    const { error, tries } = this.state;
     if (!error) return this.props.children;
     // React makes it anew each time that the page fails, so a screen reader says it again.
-    return <PageFailed error={error} onAgain={() => this.setState({ error: null })} />;
+    return <PageFailed error={error} isApp={this.props.isApp} isAgain={tries > 0} onAgain={() => this.setState({ error: null, tries: tries + 1 })} />;
   }
 }
 
-export function KeepMenu({ children }: { children: ReactNode }) {
-  return <PageBoundary at={useLocation().key}>{children}</PageBoundary>;
+export function KeepMenu({ isApp = false, children }: { isApp?: boolean; children: ReactNode }) {
+  return (
+    <PageBoundary at={useLocation().key} isApp={isApp}>
+      {children}
+    </PageBoundary>
+  );
 }
 
-function PageFailed({ error, onAgain }: { error: unknown; onAgain: () => void }) {
+// An app that stayed open may ask for what a newer backend does not have any more, and no
+// try helps then.
+const NEWER = "close the app and open it again: there may be a newer version of it.";
+const ofPage = (isAgain: boolean) => `Something went wrong on our side. Try again in a moment, or open another page.${isAgain ? ` If it keeps failing, save what you wrote on other pages. Then ${NEWER}` : ""}`;
+const ofApp = (isAgain: boolean) => `Something went wrong on our side. Try again in a moment.${isAgain ? ` If it keeps failing, ${NEWER}` : ""}`;
+
+function PageFailed({ error, isApp, isAgain, onAgain }: { error: unknown; isApp: boolean; isAgain: boolean; onAgain: () => void }) {
   const said = useRef<HTMLParagraphElement>(null);
   // What had the focus went with the page, or with the button of the last try.
   useEffect(() => {
     const at = document.activeElement;
     if (at === null || at === document.body || at === said.current?.closest("main")) said.current?.focus();
   }, []);
-  return (
-    <section className="page gap-3">
-      <div className="page-head">
-        <h1>This page can&apos;t be shown now</h1>
-      </div>
+  const words = (
+    <>
       <p ref={said} role="alert" tabIndex={-1} className="refusal">
-        {error instanceof ConvexError ? userMessage(error) : "Something went wrong on our side. Try again in a moment, or open another page."}
+        {error instanceof ConvexError ? userMessage(error) : isApp ? ofApp(isAgain) : ofPage(isAgain)}
       </p>
       <button
         type="button"
@@ -91,6 +99,22 @@ function PageFailed({ error, onAgain }: { error: unknown; onAgain: () => void })
       >
         Try again
       </button>
+    </>
+  );
+  if (isApp) {
+    return (
+      <main tabIndex={-1} className="bare-main">
+        <h1>The app can&apos;t be shown now</h1>
+        {words}
+      </main>
+    );
+  }
+  return (
+    <section className="page gap-3">
+      <div className="page-head">
+        <h1>This page can&apos;t be shown now</h1>
+      </div>
+      {words}
     </section>
   );
 }
