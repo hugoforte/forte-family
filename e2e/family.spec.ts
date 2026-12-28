@@ -535,11 +535,24 @@ test("a Family holds a Meeting on two phones: one leads, the other follows, both
   await expect(written(parent, late)).toHaveCount(1);
   await expect(parent.getByText(two)).toHaveCount(0);
   await expectPhoneLayout(parent);
+  // No words of the first thing: its Task goes too, on every phone, and the question names it.
+  let question = "";
+  parent.once("dialog", (dialog) => {
+    question = dialog.message();
+    void dialog.accept();
+  });
+  await parent.locator(".card").filter({ hasText: one }).getByRole("button", { name: "Keep no words of this" }).click();
+  await expect(parent.getByRole("heading", { name: "Something we talked about" })).toBeVisible();
+  expect(question).toContain(`“${fromParent}”`);
+  for (const text of [one, fromParent, late]) await expect(parent.getByText(text)).toHaveCount(0);
+  await expect(parent.getByRole("list", { name: "What we decided" })).toContainText(fromChild);
+  await expect(child.getByText(fromParent)).toHaveCount(0);
+  // All that has words is on the agenda again.
   parent.once("dialog", (dialog) => void dialog.accept());
   await parent.getByRole("button", { name: "Put everything back on the agenda" }).click();
   await expect(parent.getByRole("status").filter({ hasText: "The Meeting is deleted" })).toBeVisible();
+  await expect(parent.getByText(one)).toHaveCount(0);
   await takeOffAgenda(parent, two);
-  await takeOffAgenda(child, one);
   await child.getByRole("button", { name: "Show: Between you and the Parents" }).click();
   await takeOffAgenda(child, hidden, "The Parents first");
 });
