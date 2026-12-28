@@ -15,7 +15,7 @@ import type { Caller } from "./access";
 import { recordChangeIn } from "./activity";
 import { END, endOf, following, goesOn, IMPROVE, isFixedPlace, isUnderWay, LATE_LINE_MS, LOOK_BACK, lookBackSince, MAX_ACTION_ITEMS, MAX_ITEMS, MAX_LINES, mayChangeLine, parseLine, parseLineKey, START, type LineFields, type LineViewer } from "./familyMeetingRules";
 import { forgetAsksAbout, hasRoom, NO_SUCH_AGENDA_ITEM, openForEveryone, putOnAgenda, readMeetingDays, takeFromAgenda, viewerWith } from "./meetings";
-import { forgetCame, forgetTasksOfMeeting, hasTaskOf, isTaskOf, noteTaskOf, requireRoomForTask, tasksAt, tasksOfMeeting } from "./meetingTasks";
+import { forgetCame, forgetTasksOfMeeting, hasTaskOf, isTaskOf, makeRoomForTask, noteTaskOf, tasksAt, tasksOfMeeting } from "./meetingTasks";
 import { FAMILY_KIND, newestMeeting } from "./meetingUnderWay";
 import { asObject, parseId, parseVersion } from "./parse";
 import { mayAddTasks, NO_SUCH_TASK, type TaskForEveryone } from "./taskAccess";
@@ -305,7 +305,7 @@ export async function makeTask(ctx: MutationCtx, caller: Caller, raw: unknown): 
   if (!line) throw new ConvexError(NO_SUCH_LINE);
   // Somebody else made it one a moment before: theirs is the one.
   if (await hasTaskOf(ctx, meeting._id, key)) return ALREADY;
-  await requireRoomForTask(ctx, meeting._id);
+  await forgetForMeeting(ctx, caller, await makeRoomForTask(ctx, meeting._id));
   const made = await addForMeeting(ctx, caller, { title, assigneeId, dueDay, shownTo: "everyone", subtasks: [] });
   await noteTaskOf(ctx, line, made);
   await touch(ctx, meeting);

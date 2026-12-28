@@ -7,6 +7,7 @@ import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { CAME_SINCE, END_IT_FIRST, NO_SUCH_LINE, ONLY_A_PARENT_AFTER, ONLY_A_PARENT_FORGETS, type MakeTask } from "./lib/familyMeeting";
 import { END, IMPROVE, LATE_LINE_MS, LOOK_BACK, MAX_ACTION_ITEMS, SILENT_MS } from "./lib/familyMeetingRules";
+import { MAX_GONE } from "./lib/meetingTasks";
 import { NO_SUCH_TASK } from "./lib/taskAccess";
 import { MAX_OPEN_TASKS, MAX_TASK_TITLE } from "./lib/taskRules";
 import { ASK_FIRST, TOUCHED } from "./lib/tasks";
@@ -50,6 +51,8 @@ const end = async (h: Held) => await h.as.pat.mutation(api.familyMeeting.end, { 
 const takeBack = async (h: Held, task: string, who: Person = "pat") => await h.as[who].mutation(api.familyMeeting.takeBackTask, { meeting: h.meeting, task });
 const tick = async (h: Family, taskId: string, who: Person = "pat", done = true) => await h.as[who].mutation(api.tasks.tick, { taskId, done });
 const rows = async <T extends "tasks" | "meetingTasks" | "meetings" | "taskReminders" | "taskRepeats">({ t }: Pick<Family, "t">, table: T) => await t.run(async (ctx) => (await ctx.db.query(table).collect()) as Doc<T>[]);
+// Every word that the backend has, in any table.
+const all = async ({ t }: Family) => await t.run(async (ctx) => JSON.stringify(await Promise.all((["tasks", "taskDetails", "taskRepeats", "meetingTasks", "meetingLines", "meetingItems", "agendaItems", "proposals", "activity", "taskReminders", "chores"] as const).map(async (table) => await ctx.db.query(table).collect()))));
 const start = async (h: Family, who: Person = "pat") => {
   await h.as[who].mutation(api.familyMeeting.start, {});
   return (await h.as[who].query(api.familyMeeting.now, {}))!;
@@ -208,6 +211,44 @@ describe("a line that becomes a Task", () => {
     await h.as.pat.mutation(api.tasks.remove, { taskId: ids[4], version: 1 });
     await made(h, "robin", { line: "line-key-2" });
     expect(await titles(h)).toHaveLength(MAX_ACTION_ITEMS);
+  });
+
+  it("leaves its words where the Family can still delete them, also when others came in its place", async () => {
+    const h = await held();
+    const [gone, hidden] = [await made(h, "pat", { title: "Call the dentist", assigneeId: h.ids.sam }), await made(h, "pat", { line: "line-key-2", title: "Ask the dentist", assigneeId: h.ids.robin })];
+    await write(h, "line-key-3", "sam");
+    await make(h, "sam", { line: "line-key-3", assigneeId: h.ids.robin, title: "Pay the dentist" });
+    await approve(h, false);
+    for (let i = 0; i < MAX_ACTION_ITEMS - 2; i++) {
+      await write(h, `line-many-${i}`, "pat", IMPROVE);
+      await made(h, "pat", { line: `line-many-${i}`, title: `T${i}` });
+    }
+    await h.as.pat.mutation(api.tasks.remove, { taskId: gone, version: 1 });
+    await change(h, "pat", hidden, { shownTo: "owner", title: "Private", assigneeId: undefined });
+    for (const line of ["more-key-1", "more-key-2"]) {
+      await write(h, line, "pat", IMPROVE);
+      await made(h, "pat", { line, title: line });
+    }
+    expect(await titles(h)).toHaveLength(MAX_ACTION_ITEMS);
+    for (const one of ["Call", "Ask", "Pay"]) expect(await all(h)).toContain(`${one} the dentist`);
+    await h.as.pat.mutation(api.familyMeeting.keepNoWords, { meeting: h.meeting, item: "a-item", keepsTasks: true });
+    expect(await all(h)).not.toMatch(/dentist/);
+  });
+
+  it(`is remembered when it is gone, but only the last ${MAX_GONE} of a full Meeting: the words of the others go`, async () => {
+    const h = await held();
+    const ids: string[] = [];
+    for (let i = 0; i < MAX_ACTION_ITEMS; i++) {
+      await write(h, `line-many-${i}`, "pat", IMPROVE);
+      ids.push(await made(h, "pat", { line: `line-many-${i}`, title: `Title ${i}.`, assigneeId: h.ids.sam }));
+    }
+    for (const taskId of ids.slice(0, MAX_GONE + 2)) await h.as.pat.mutation(api.tasks.remove, { taskId, version: 1 });
+    const areSaid = async () => (await all(h)).match(/Title [0-4]\./g)!.filter((one, i, them) => them.indexOf(one) === i).sort();
+    expect(await areSaid()).toEqual(["Title 0.", "Title 1.", "Title 2.", "Title 3.", "Title 4."]);
+    await made(h);
+    expect(await rows(h, "meetingTasks")).toHaveLength(MAX_ACTION_ITEMS - 2 + 1);
+    expect(await areSaid()).toEqual(["Title 2.", "Title 3.", "Title 4."]);
+    expect(await titles(h)).toHaveLength(MAX_ACTION_ITEMS - (MAX_GONE + 2) + 1);
   });
 });
 
@@ -388,8 +429,6 @@ describe("what the Meeting says of a Task", () => {
 describe("a Task of what the Family keeps no words of", () => {
   const keepNone = async (h: Held, tasks?: string[], who: Person = "pat", asks: string[] = []) => await h.as[who].mutation(api.familyMeeting.keepNoWords, { meeting: h.meeting, item: "a-item", ...(tasks && { tasks }), asks, keepsTasks: false });
   const decide = async (h: Held, key: string) => await h.as.pat.mutation(api.familyMeeting.addLine, { meeting: h.meeting, place: "a-item", key, kind: "decision", text: "Decided" });
-  // Every word that the backend has, in any table.
-  const all = async ({ t }: Family) => await t.run(async (ctx) => JSON.stringify(await Promise.all((["tasks", "taskDetails", "taskRepeats", "meetingTasks", "meetingLines", "meetingItems", "agendaItems", "proposals", "activity", "taskReminders", "chores"] as const).map(async (table) => await ctx.db.query(table).collect()))));
 
   it("goes with the words, whoever made it and whatever somebody did with it since", async () => {
     const h = await held();
@@ -498,6 +537,20 @@ describe("a Task of what the Family keeps no words of", () => {
     const id = await made(h, "pat", { assigneeId: h.ids.sam, title: "Call the dentist" });
     await keepNone(h, [id]);
     expect(await activity(h)).toEqual(expect.arrayContaining(["Pat gave Sam the Task Call the dentist again", "Pat gave Sam the Task Call", "Pat gave Sam a Task"]));
+  });
+
+  // The question says so of each one, so that no answer says which one is not done.
+  it("does not come again when it repeats and is still open, and the next one stays when it is done", async () => {
+    for (const isDone of [false, true]) {
+      const h = await held();
+      const id = await made(h, "pat", { dueDay: TODAY + 1 });
+      await change(h, "pat", id, { repeats: { every: "week", from: "due", timeZone: "UTC" } });
+      expect(JSON.stringify(await agreed(h))).not.toMatch(/repeat|week|open/);
+      if (isDone) await tick(h, id);
+      await keepNone(h, [id]);
+      const left = [await rows(h, "tasks"), await rows(h, "taskRepeats")];
+      expect([isDone, ...left.map(({ length }) => length)]).toEqual([isDone, isDone ? 1 : 0, isDone ? 1 : 0]);
+    }
   });
 
   it("goes also when its line was deleted before", async () => {

@@ -833,7 +833,7 @@ const withoutWords = (summary: string): string => FORMS.reduce((said, [form, pla
 // "task.delete", and so does whatever has its title: each Proposal for it or about it, and
 // its name in the Activity. Of one that was deleted before, or that is Private now and stays,
 // the same goes but for a question that still waits for a Parent.
-export async function forgetForMeeting(ctx: MutationCtx, caller: Caller, made: readonly Pick<CameAt, "taskId" | "proposalId" | "said" | "asks">[]): Promise<void> {
+export async function forgetForMeeting(ctx: MutationCtx, caller: Caller, made: readonly Partial<Pick<CameAt, "taskId" | "proposalId" | "said" | "asks">>[]): Promise<void> {
   const quietly: ProposalKind<DeleteTask> = {
     ...remove,
     apply: async (ctx, args, proposer) => {

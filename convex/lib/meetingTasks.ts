@@ -48,16 +48,21 @@ export async function hasTaskOf(ctx: QueryCtx, meetingId: Id<"meetings">, line: 
   return false;
 }
 
-export async function requireRoomForTask(ctx: MutationCtx, meetingId: Id<"meetings">): Promise<void> {
-  const rows = await rowsOf(ctx, meetingId);
-  if (rows.length < MAX_ACTION_ITEMS) return;
-  // What is gone makes room, and what is Private does so too, so that nothing tells of it.
-  let left = 0;
-  for (const row of rows) {
-    if (await cameOf(ctx, row)) left++;
-    else await ctx.db.delete("meetingTasks", row._id);
-  }
-  if (left >= MAX_ACTION_ITEMS) throw new ConvexError(`At most ${MAX_ACTION_ITEMS} Tasks come of one Meeting. Add this one under Tasks`);
+// What is gone does not count, and what is Private does not either, so that nothing tells of
+// it. Their rows still say where the words of them are, for when the Family keeps none, and
+// each is read with every look at the Meeting: a full one has so many of them.
+export const MAX_GONE = 10;
+// Gives back what the Meeting knows nothing of from then on: its words have to go, because
+// nobody could find them later.
+export async function makeRoomForTask(ctx: MutationCtx, meetingId: Id<"meetings">): Promise<Pick<Row, "proposalId" | "said" | "asks">[]> {
+  const rows = (await rowsOf(ctx, meetingId)).sort(byAge);
+  if (rows.length < MAX_ACTION_ITEMS) return [];
+  const gone: Row[] = [];
+  for (const row of rows) if (!(await cameOf(ctx, row))) gone.push(row);
+  if (rows.length - gone.length >= MAX_ACTION_ITEMS) throw new ConvexError(`At most ${MAX_ACTION_ITEMS} Tasks come of one Meeting. Add this one under Tasks`);
+  const oldest = gone.slice(0, -MAX_GONE);
+  for (const { _id } of oldest) await ctx.db.delete("meetingTasks", _id);
+  return oldest.map(({ proposalId, said, asks }) => ({ proposalId, said, asks }));
 }
 
 // The Task, or the Proposal for it, with what the Activity `said` of that.
