@@ -698,7 +698,7 @@ describe("a Task and its Project", () => {
     confirmed.mockReturnValueOnce(false);
     backend.failure = new ConvexError(CAME_OF_PARENTS);
     await press("Save");
-    expect(confirmed).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^Some of this came of a Parents' Meeting, .*a Child too\. Nothing says where it came from\./));
+    expect(confirmed).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^Some of this came of a Parents' Meeting, .*A Child will read the title, .*\. Nothing says where it came from\./));
     expect(backend.calls).toHaveLength(1);
     expect(sent()).not.toHaveProperty("isTold");
     expect(screen.queryByRole("alert")).toBeNull();

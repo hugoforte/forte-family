@@ -152,7 +152,7 @@ async function openToChange(ctx: MutationCtx, args: ChangeProject, caller: Calle
     await requireSameTasks(ctx, project, args, deciding);
   }
   const seenBy = whoSees(await allMembers(ctx), shown).map((m) => m._id);
-  return { ...opened, shown, seenBy, leaving: shown.shownTo === project.shownTo ? [] : await leavingFrom(ctx, project, was.ownerRole, seenBy) };
+  return { ...opened, was, shown, seenBy, leaving: shown.shownTo === project.shownTo ? [] : await leavingFrom(ctx, project, was.ownerRole, seenBy) };
 }
 
 type Leaving = Awaited<ReturnType<typeof leavingFrom>>;
@@ -225,11 +225,11 @@ const change: ProposalKind<ChangeProject> = {
     return `Change the Project ${project.name}: ${parts.join(", ") || "nothing new"}`;
   },
   apply: async (ctx, args, proposer, deciding) => {
-    const { project, shown, seenBy, leaving } = await openToChange(ctx, args, proposer, deciding);
+    const { project, was, shown, seenBy, leaving } = await openToChange(ctx, args, proposer, deciding);
     const caller = memberOf(proposer);
     const sections = sectionsFrom(args.sections, project.sections);
     const isShownAnew = shown.shownTo !== project.shownTo;
-    if (isShownAnew) await requireToldOf(ctx, await tasksIn(ctx, project), project, shown, args.isTold);
+    if (isShownAnew) await requireToldOf(ctx, caller, await tasksIn(ctx, project), was, shown, args.isTold);
     await ctx.db.patch("projects", project._id, { name: args.name, color: args.color, sections, shownTo: shown.shownTo, version: project.version + 1 });
     const left = await takeOut(ctx, caller, project, leaving);
     const isGone = (sectionId: string) => sectionId !== "" && !sections.some(({ id }) => id === sectionId);

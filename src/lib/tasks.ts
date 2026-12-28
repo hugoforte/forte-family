@@ -220,7 +220,7 @@ export function askBeforeShowing(members: readonly (Named & { role: Role })[], w
 }
 
 const OF_PARENTS =
-  "Some of this came of a Parents' Meeting, so its words were written for the Parents. Everyone will read the title, the notes and each part of it from now on, a Child too. Nothing says where it came from. Did you read it once more, and is it right that everyone sees it?";
+  "Some of this came of a Parents' Meeting, so its words were written for the Parents. A Child will read the title, the notes and each part of it from now on. Nothing says where it came from. Did you read it once more, and is it right that a Child sees it?";
 // Sends a change of who sees something. When any of it came of a Parents' Meeting the server
 // says so and saves nothing, and then this asks. Null after a no.
 export async function sendTold<T>(send: (told: { isTold?: true }) => Promise<T>): Promise<T | null> {

@@ -78,6 +78,13 @@ export function isSeenByNoMore(members: Family, a: ShownTask, than: ShownTask): 
   return whoSees(all, a).every((m) => see.includes(m));
 }
 export const sameAudience = (members: Family, a: ShownTask, b: ShownTask): boolean => isSeenByNoMore(members, a, b) && isSeenByNoMore(members, b, a);
+// Whether a Child sees it so who did not before, also one who joins the Family. That is not
+// only what is shown to everyone: a Child sees their own Project whoever else does.
+export function isNewToAChild(members: Family, was: ShownTask, now: ShownTask): boolean {
+  const children = [...members.filter(({ role }) => role === "child"), { _id: "a new Child", role: "child" as const }];
+  const saw = whoSees(children, was);
+  return whoSees(children, now).some((child) => !saw.includes(child));
+}
 
 // What someone asks to do with a Task. Given to nobody means that anyone may do it.
 type Given = { ownerId: string; assigneeId?: string };

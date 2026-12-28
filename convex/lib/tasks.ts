@@ -31,6 +31,7 @@ import { noteSeries } from "./taskSeries";
 import {
   askAs,
   decideTask,
+  isNewToAChild,
   isOwnersAlone,
   MAX_IN_PROJECT,
   MAX_OPEN_IN_PROJECT,
@@ -546,12 +547,18 @@ export async function takeBackAdded(ctx: MutationCtx, caller: Caller, taskId: st
   if (status === "proposed") throw new ConvexError(ASK_FIRST);
 }
 
-// These Tasks become ones that everyone sees, and were not. One that came of a Parents'
-// Meeting has words that were written for the Parents, and so has the next one of it when it
-// repeats: whoever shows it is told so first (meetingTasks.ts).
-export async function requireToldOf(ctx: MutationCtx, tasks: readonly Pick<Doc<"tasks">, "_id">[], was: ShownTask, shown: ShownTask, isTold = false): Promise<void> {
-  if (was.shownTo === "everyone" || shown.shownTo !== "everyone") return;
-  for (const { _id } of tasks) await requireTold(ctx, [_id, ...((await repeatOf(ctx, _id))?.done ?? []).map(({ taskId }) => taskId)], isTold);
+// These Tasks become ones that a Child sees who did not. One that came of a Parents' Meeting
+// has words that were written for the Parents, and so has the next one of it when it repeats:
+// a Parent who shows it is told so first (meetingTasks.ts). A Child who shows what they see
+// already hears nothing of it, and neither does the Parent who says yes to that.
+//
+// A Project has up to MAX_IN_PROJECT Tasks, and one change may ask the database 4,096 times
+// at most: so each is asked about once, and only an open one is asked how it repeats.
+export async function requireToldOf(ctx: MutationCtx, caller: Caller & { member: Doc<"members"> }, tasks: readonly Pick<Doc<"tasks">, "_id" | "status">[], was: ShownTask, shown: ShownTask, isTold = false): Promise<void> {
+  if (isTold || caller.member.role !== "parent" || !isNewToAChild(await allMembers(ctx), was, shown)) return;
+  const all = new Set(tasks.map(({ _id }) => _id));
+  for (const { _id, status } of tasks) if (status === "open") for (const { taskId } of (await repeatOf(ctx, _id))?.done ?? []) all.add(taskId);
+  await requireTold(ctx, all);
 }
 
 const CHANGED = "This Task changed since; look at it again";
@@ -639,7 +646,7 @@ const change: ProposalKind<ChangeTask> = {
     const caller = memberOf(proposer);
     const { task, shown: was, place, assignee, repeats } = await openToChange(ctx, args, caller);
     const { project, sectionId, shown } = place;
-    await requireToldOf(ctx, [task], was, shown, args.isTold);
+    await requireToldOf(ctx, caller, [task], was, shown, args.isTold);
     const due = dueFields(args);
     await ctx.db.patch("tasks", task._id, {
       title: args.title,

@@ -166,8 +166,7 @@ export async function isTaskOf(ctx: QueryCtx, meetingId: Id<"meetings">, taskId:
 
 // Before a Child sees one of these Tasks: whoever shows it said that they know where it came
 // from, because its words were written for the Parents.
-export async function requireTold(ctx: MutationCtx, taskIds: readonly Id<"tasks">[], isTold: boolean): Promise<void> {
-  if (isTold) return;
+export async function requireTold(ctx: MutationCtx, taskIds: Iterable<Id<"tasks">>): Promise<void> {
   for (const taskId of taskIds) {
     const row = await rowOfTask(ctx, taskId);
     if (row && (await isOfParents(ctx, row.meetingId))) throw new ConvexError(CAME_OF_PARENTS);

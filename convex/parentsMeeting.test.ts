@@ -4,7 +4,7 @@
 // is in familyMeeting.test.ts. All Members and all that is said here is made up.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "./_generated/api";
-import type { Doc, TableNames } from "./_generated/dataModel";
+import type { Doc, Id, TableNames } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import * as familyFunctions from "./familyMeeting";
 import type { Caller } from "./lib/access";
@@ -36,6 +36,8 @@ import { NO_AGENT } from "./lib/meetings";
 import { MAX_GONE } from "./lib/meetingTasks";
 import { PARENTS_KIND } from "./lib/meetingUnderWay";
 import { NO_SUCH_TASK } from "./lib/taskAccess";
+import { MAX_IN_PROJECT, MAX_OPEN_IN_PROJECT } from "./lib/taskRules";
+import { requireToldOf } from "./lib/tasks";
 import * as parentsFunctions from "./parentsMeeting";
 import { add, change, everybody, NOBODY, NOW, putProject, read, refusal, TODAY, toldOf, type Family, type Person } from "./test.tasks";
 
@@ -75,6 +77,21 @@ async function atHome() {
   await putItem(f, "c-sam", { addedBy: f.ids.sam, status: "apart" });
   await putItem(f, "d-alex", { addedBy: f.ids.alex });
   return f;
+}
+// The database, and how often it was asked.
+function counted({ db: real }: MutationCtx) {
+  let count = 0;
+  const db = new Proxy(real, {
+    get: (target, name) => {
+      const its = Reflect.get(target, name) as unknown;
+      if (typeof its !== "function") return its;
+      return (...args: unknown[]) => {
+        if (name === "get" || name === "query") count++;
+        return its.apply(target, args) as unknown;
+      };
+    },
+  });
+  return { db, count: () => count };
 }
 // All that Sam and Robin have of a Meeting.
 const ofTheChildren = async (f: Family) =>
@@ -408,6 +425,58 @@ describe("a Task that came of a Parents' Meeting", () => {
     expect(await change(f, "pat", task, { projectId: project, shownTo: "everyone", isTold: true })).toEqual({ status: "applied" });
   });
 
+  // A Child sees their own Project whoever else it is shown to.
+  it.each(["owner", "parents", "everyone"] as const)("goes into a Project of a Child only with the same word, when that is shown to %s", async (shownTo) => {
+    const { f, task } = await agreed();
+    const project = await putProject(f, "of-sam", { ownerId: f.ids.sam, shownTo });
+    expect(await refusal(change(f, "pat", task, { projectId: project, shownTo }))).toBe(CAME_OF_PARENTS);
+    expect(await refusal(read(f, task, "sam"))).toBe(NO_SUCH_TASK);
+    expect(await change(f, "pat", task, { projectId: project, shownTo, isTold: true })).toEqual({ status: "applied" });
+    expect(await read(f, task, "sam")).toMatchObject({ title: "Ask the teacher" });
+  });
+
+  // The refusal is for a Parent: it names the Parents' Meeting.
+  it("says nothing of where it came from to a Child who shows their Project with it to everyone", async () => {
+    for (const level of ["act", "suggest"] as const) {
+      const { f, task } = await agreed();
+      await f.as.pat.mutation(api.access.set, { subject: { kind: "member", memberId: f.ids.sam }, area: "tasks", level });
+      const project = await putProject(f, "of-sam", { ownerId: f.ids.sam, shownTo: "owner" });
+      await change(f, "pat", task, { projectId: project, shownTo: "owner", isTold: true });
+      const show = { projectId: project, version: 1, name: "Winter", color: "teal", sections: [], shownTo: "everyone", ...(await toldOf(f, project)) };
+      expect(await f.as.sam.mutation(api.projects.change, show as never)).toMatchObject({ status: "proposed" });
+      const [{ _id }] = (await f.as.pat.query(api.proposals.pending, {})).entries;
+      await f.as.pat.mutation(api.proposals.decide, { proposalId: _id, approve: true });
+      expect(await read(f, task, "robin")).toMatchObject({ title: "Ask the teacher" });
+      expect(JSON.stringify(await f.as.sam.query(api.proposals.mine, {}))).not.toMatch(/Parents' Meeting/);
+    }
+  });
+
+  // Convex stops a change after 4,096 questions to the database, and then nobody could show a
+  // Project that is full to anybody.
+  it("is looked for once in a Project with all that it can hold, also the done ones of a repeat", async () => {
+    const { f } = await agreed();
+    const [pat, project] = [f.ids.pat, await putProject(f, "winter", { ownerId: f.ids.pat, shownTo: "parents" })];
+    await f.t.run(async (ctx) => {
+      const row = { title: "x", ownerId: pat, projectId: project, hasNotes: false, subtasksTotal: 0, subtasksDone: 0, version: 1, sortAt: 0 };
+      const done: Id<"tasks">[] = [];
+      while (done.length < MAX_IN_PROJECT - MAX_OPEN_IN_PROJECT) done.push(await ctx.db.insert("tasks", { ...row, status: "done", doneAt: NOW }));
+      for (let i = 0; i < MAX_OPEN_IN_PROJECT; i++) {
+        const taskId = await ctx.db.insert("tasks", { ...row, status: "open", dueDay: TODAY });
+        await ctx.db.insert("taskRepeats", { taskId, every: "day", from: "due", firstDay: TODAY, timeZone: "UTC", done: done.slice(i * 9, i * 9 + 9).map((taskId) => ({ taskId, doneAt: NOW })) });
+      }
+    });
+    const asked = await f.t.run(async (ctx) => {
+      const tasks = await ctx.db.query("tasks").withIndex("by_project_status_sort", (q) => q.eq("projectId", project)).collect();
+      expect(tasks).toHaveLength(MAX_IN_PROJECT);
+      const { db, count } = counted(ctx);
+      const owned = { ownerId: pat, ownerRole: "parent" } as const;
+      await requireToldOf({ ...ctx, db } as unknown as MutationCtx, { kind: "member", member: (await ctx.db.get("members", pat))! }, tasks, { ...owned, shownTo: "parents" }, { ...owned, shownTo: "everyone" });
+      return count();
+    });
+    expect(asked).toBeGreaterThan(MAX_IN_PROJECT);
+    expect(asked).toBeLessThan(2300);
+  });
+
   it("needs no word more than any other one when it came of the Family Meeting, or of none", async () => {
     const f = await atHome();
     const plain = await add(f, "pat", { shownTo: "parents" });
@@ -504,19 +573,9 @@ describe("a Meeting that starts with all that it can have", () => {
       }
     });
     const asked = await f.t.run(async (ctx) => {
-      let count = 0;
-      const db = new Proxy(ctx.db, {
-        get: (target, name) => {
-          const its = Reflect.get(target, name) as unknown;
-          if (typeof its !== "function") return its;
-          return (...args: unknown[]) => {
-            if (name === "get" || name === "query") count++;
-            return its.apply(target, args) as unknown;
-          };
-        },
-      });
+      const { db, count } = counted(ctx);
       await startMeeting({ ...ctx, db } as unknown as MutationCtx, { kind: "member", member: (await ctx.db.get("members", f.ids.pat))! }, kind);
-      return count;
+      return count();
     });
     expect((await rowsOf(f, "meetings")).at(-1)).toMatchObject({ kind, current: "=back" });
     expect(asked).toBeGreaterThan(1000);

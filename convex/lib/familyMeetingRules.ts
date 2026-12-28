@@ -12,7 +12,7 @@ export const MAX_LINES = 200;
 export const MAX_ITEMS = 200;
 // Action Items: the Tasks that came of one Meeting.
 export const MAX_ACTION_ITEMS = 50;
-// Before everyone sees a Task that came of a Parents' Meeting. The app asks then (sendTold in
+// Before a Child sees a Task that came of a Parents' Meeting. The app asks then (sendTold in
 // src/lib/tasks.ts), and a page from before that reads this.
 export const CAME_OF_PARENTS = "This came of a Parents' Meeting. Load the page again, then say once more who sees it";
 
