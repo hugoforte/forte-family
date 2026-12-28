@@ -31,20 +31,20 @@ export function PlanWeek() {
 const REST_MS = 700;
 
 // The first and the last day there can be, which stay while the page is open.
-function useDays(): { start: number; end: number } {
+function useDays(): { today: number; start: number; end: number } {
   const [params] = useSearchParams();
   const [days] = useState(() => {
     const [now, zone] = [Date.now(), deviceTimeZone()];
     const today = dayOf(now, zone);
     const from = fromDateInput(params.get("from") ?? "");
     const start = Math.max(nextDinner(now, zone).day, from !== undefined && Number.isInteger(from) && mayPlanOn(from, today) ? from : 0);
-    return { start, end: Math.min(start + PLAN_DAYS - 1, today + MAX_DAYS_AHEAD) };
+    return { today, start, end: Math.min(start + PLAN_DAYS - 1, today + MAX_DAYS_AHEAD) };
   });
   return days;
 }
 
 function Content() {
-  const { start, end } = useDays();
+  const { today, start, end } = useDays();
   const { state } = useLocation();
   const plan = useQuery(api.meals.days, { first: start });
   const { onItsWay, plan: send } = usePlanChanges();
@@ -127,8 +127,8 @@ function Content() {
           <Link to={`${PLAN_PATH}${weekSearch(state)}`} className="btn btn-primary btn-lg">
             See the Meal Plan
           </Link>
-          {/* Whoever plans may put Items on the list as well. */}
-          {meals.some(({ recipeId }) => recipeId !== undefined) && (
+          {/* Whoever plans may put Items on the list as well, for the two weeks from today. */}
+          {meals.some(({ day: on, recipeId }) => recipeId !== undefined && on < today + PLAN_DAYS) && (
             <Link to={PLAN_LIST_PATH} className="btn btn-secondary btn-lg">
               Add what we need to the list
             </Link>

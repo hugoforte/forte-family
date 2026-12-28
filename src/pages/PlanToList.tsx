@@ -44,7 +44,9 @@ function Meals() {
         </Link>
       </>
     );
-  return <Chosen meals={meals} list={list} today={today} end={nextDinner(now, zone).day + WEEK_DAYS} />;
+  // The last press of anyone. Taken back, it is the one before, whose ticks count again.
+  const batch = plan.meals.reduce<number | undefined>((last, { listed }) => (listed && listed.at > (last ?? 0) ? listed.at : last), undefined);
+  return <Chosen meals={meals} list={list} today={today} end={nextDinner(now, zone).day + WEEK_DAYS} batch={batch} />;
 }
 
 // --- The words for a Meal. -------------------------------------------------------
@@ -77,7 +79,7 @@ const keyOf = ({ _id, listed }: MealNeeds) => `${_id} ${listed?.at ?? ""}`;
 
 // Without a word from somebody, the Meals before `end`: the days that "Plan the week"
 // goes through.
-function Chosen({ meals, list, today, end }: { meals: MealNeeds[]; list: ShoppingList; today: number; end: number }) {
+function Chosen({ meals, list, today, end, batch }: { meals: MealNeeds[]; list: ShoppingList; today: number; end: number; batch: number | undefined }) {
   const pages = useRecipePages();
   const { isBringing } = useShoppingChanges();
   const [isChoosing, setChoosing] = useState(false);
@@ -161,7 +163,7 @@ function Chosen({ meals, list, today, end }: { meals: MealNeeds[]; list: Shoppin
     <>
       {which}
       {chosen.length > 0 && (
-        <AtHome whose={WHOSE} from={PLAN_LIST_PATH} sources={sources} list={list} meals={toList} wantsOf={showsWants ? wantsOf : undefined}>
+        <AtHome whose={WHOSE} from={PLAN_LIST_PATH} sources={sources} list={list} meals={toList} batch={batch} wantsOf={showsWants ? wantsOf : undefined}>
           <div className="section-head">
             <p className="meta">Tick what is at home. The rest goes on the Shopping List.</p>
             <button type="button" aria-expanded={showsWants} onClick={() => setShowsWants(!showsWants)} className="btn btn-quiet btn-accent">

@@ -5,6 +5,7 @@ import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import { aisleName, OTHER } from "../../convex/lib/aisles";
 import type { ToList } from "../../convex/lib/mealRules";
+import type { BringIn, Kept } from "../../convex/lib/shopping";
 import { parseItem, takesAmount, type ItemFields } from "../../convex/lib/shoppingRules";
 import { wordsOf } from "../../convex/lib/taskRules";
 import { userMessage } from "../lib/errors";
@@ -46,6 +47,11 @@ type Typed = { name: string; amount: string };
 // The Items that a list put there, and the Meals that they are for, by which it can be
 // taken back.
 type Came = Pick<FunctionReturnType<typeof api.shopping.bringIn>, "came" | "meals">;
+// Of the Ingredients of a Recipe or of Meals. `meals` are those of the Meal Plan that they
+// are for, and `onList` the Items there that these count on. `notAdded` has the amounts
+// that the page saw the list would not take, and `cut` the things whose amount an Item does
+// not hold all of.
+type About = { meals?: readonly ToList[]; onList?: BringIn["onList"]; notAdded?: readonly Kept[]; cut?: readonly string[] };
 
 type State = {
   held: ReadonlyMap<string, Held>;
@@ -86,9 +92,7 @@ type Ways = {
   finish: (itemIds: string[]) => void;
   paste: (text: string) => void;
   // `over` is for how many lines the page saw no room, and `from` is its address.
-  // `meals` are those of the Meal Plan that they are for, and `notAdded` says what the list
-  // has with an amount of its own.
-  bringIn: (items: ItemFields[], over: number, from: string, meals?: readonly ToList[], notAdded?: readonly string[]) => void;
+  bringIn: (items: ItemFields[], over: number, from: string, about?: About) => void;
   takeBack: () => void;
   say: (said: { news: string } | { problem: string } | null) => void;
 };
@@ -114,16 +118,33 @@ const isOnAlready = (name: string, amount: string | undefined, isAdded = false) 
 
 export const itemsText = (count: number) => (count === 1 ? "1 Item" : `${count} Items`);
 const isPasted = (from: string) => from === SHOPPING_PASTE_PATH;
-const arrivedText = ({ came, there, amended, over, meals }: FunctionReturnType<typeof api.shopping.bringIn>, from: string, notAdded: readonly string[]) =>
-  [
+// The same amount is that of this Recipe, and for Meals it is one for something else, as
+// on their page (AtHome.tsx).
+const keptText = (all: readonly Kept[], isForMeals: boolean) =>
+  all
+    .filter(({ there, amount }) => isForMeals || there !== amount)
+    .map(({ name, there = "no amount", amount }) => `${name} (${there} there, ${amount} here)`)
+    .join(", ");
+const arrivedText = ({ came, there, amended, over, kept, meals }: FunctionReturnType<typeof api.shopping.bringIn>, from: string, { notAdded = [], cut = [] }: About) => {
+  // What the page saw, and what came there while this was on its way.
+  const stays = isPasted(from) ? "" : keptText([...notAdded, ...kept], from === PLAN_LIST_PATH);
+  return [
     ...(meals.length > 0 ? [`${meals.length === 1 ? "That Meal is" : `These ${meals.length} Meals are`} done.`] : []),
     came.length === 0 ? "No Item came on the list." : `${itemsText(came.length)} came on the list.`,
     ...(amended > 0 ? [`${amended} that ${amended === 1 ? "was there got its amount" : "were there got their amounts"}.`] : []),
-    ...(there > 0 ? [`${there} ${there === 1 ? "was" : "were"} there already.${meals.length > 0 ? ` Look there whether ${there === 1 ? "its amount is" : "their amounts are"} enough.` : ""}`] : []),
+    ...(there > 0 ? [`${there} ${there === 1 ? "was" : "were"} there already.`] : []),
     // Whoever shops sees only what the list has, so this is the last time that it is said.
-    ...(notAdded.length > 0 ? [`Not added, because the list has an amount already: ${notAdded.join(", ")}. Change it there if that is too little.`] : []),
+    ...(stays !== "" ? [`Not added, because the list has an amount already: ${stays}. Change it there if that is too little.`] : []),
+    ...(cut.length > 0 ? [`Not all of the amount fits for ${cut.join(", ")}: add the rest there yourself.`] : []),
     ...(over > 0 ? [`For ${over} there was no room.${isPasted(from) ? " Your list is still here." : from === PLAN_LIST_PATH ? " The Meals stay here until all of it is on the list." : ""}`] : []),
   ].join(" ");
+};
+// Of the Meals of a press that is taken back, those that somebody put on the list since.
+function mealsStayText(stay: number, all: number): string {
+  if (stay === 0) return "";
+  const which = stay < all ? `${stay} of these Meals ${stay === 1 ? "stays" : "stay"}` : all === 1 ? "That Meal stays" : "These Meals stay";
+  return `${which} on the list: somebody put ${stay === 1 ? "it" : "them"} there again since.`;
+}
 
 // What is to buy as this page has it: without what was ticked here, which the list
 // has until that is saved.
@@ -297,13 +318,14 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
         );
       },
       paste: (pasted) => put({ pasted }),
-      bringIn: (items, over, from, meals = [], notAdded = []) => {
+      bringIn: (items, over, from, about = {}) => {
         if (now.current.bringing !== null) return;
         put({ bringing: from, arrived: null, news: null, problem: null });
         // Sent twice it would put nothing there twice: the server knows an Item by its
         // words, and takes all of the list at once.
-        send.current.bringIn({ items, ...(meals.length > 0 && { meals: [...meals] }) }).then(
-          (answer) => put({ bringing: null, arrived: { came: answer.came, meals: answer.meals, from }, news: arrivedText({ ...answer, over: over + answer.over }, from, notAdded), ...(isPasted(from) && over + answer.over === 0 && { pasted: "" }) }),
+        const { meals, onList } = about;
+        send.current.bringIn({ items, ...(meals && { meals: [...meals] }), ...(onList && { onList }) }).then(
+          (answer) => put({ bringing: null, arrived: { came: answer.came, meals: answer.meals, from }, news: arrivedText({ ...answer, over: over + answer.over }, from, about), ...(isPasted(from) && over + answer.over === 0 && { pasted: "" }) }),
           (err: unknown) => put({ bringing: null, problem: `${isPasted(from) ? "Your list is" : "The Ingredients are"} not on the Shopping List. ${userMessage(err)}` }),
         );
       },
@@ -314,12 +336,12 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
         const whose = isPasted(from) ? "your list" : meals.length > 1 ? "these Meals" : meals.length === 1 ? "that Meal" : "the Recipe";
         put({ bringing: from, news: null, problem: null });
         send.current.takeBack({ came, ...(meals.length > 0 && { meals }) }).then(
-          ({ gone, stays }) =>
-            put({
-              bringing: null,
-              arrived: null,
-              news: came.length === 0 ? "Taken back." : `${itemsText(gone)} of ${whose} ${gone === 1 ? "is" : "are"} off the Shopping List again.${stays > 0 ? ` Somebody got, changed or took off the other ${stays} since.` : ""}`,
-            }),
+          ({ gone, stays, mealsStay }) => {
+            const items = `${itemsText(gone)} of ${whose} ${gone === 1 ? "is" : "are"} off the Shopping List again.${stays > 0 ? ` Somebody got, changed or took off the other ${stays} since.` : ""}`;
+            const isNothing = came.length === 0 && mealsStay > 0 && mealsStay === meals.length;
+            const news = [came.length > 0 ? items : isNothing ? "" : "Taken back.", mealsStayText(mealsStay, meals.length)].filter(Boolean).join(" ");
+            put({ bringing: null, arrived: null, news });
+          },
           (err: unknown) => put({ bringing: null, problem: `${isPasted(from) ? "Your list is" : "The Ingredients are"} not taken back. ${userMessage(err)}` }),
         );
       },

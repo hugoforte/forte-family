@@ -145,7 +145,8 @@ export function toBuy(line: string): ToBuy {
 export type Source = { ingredients: string; times: number };
 // What a line of one of them wants, as it is written there.
 export type Want = Needed & { source: number };
-export type Thing = ToBuy & { number: number; wants: Want[] };
+// `isCut` when an Item does not hold all of its amount.
+export type Thing = ToBuy & { number: number; wants: Want[]; isCut?: boolean };
 
 // All that these Recipes need, each thing once and with all that its lines need together
 // (amounts.ts). One that is on the Shopping List goes by its name there.
@@ -174,7 +175,8 @@ export function thingsOf(sources: readonly Source[], onList: readonly string[]):
   }
   return things.map((thing) => {
     const amount = sumOf(thing.wants) ?? timesOf(thing);
-    return { ...thing, ...(amount !== undefined && { amount: cut(amount, MAX_ITEM_AMOUNT) }) };
+    if (amount === undefined) return thing;
+    return { ...thing, amount: cut(amount, MAX_ITEM_AMOUNT), ...(amount.length > MAX_ITEM_AMOUNT && { isCut: true }) };
   });
 }
 

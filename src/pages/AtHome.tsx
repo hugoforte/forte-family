@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, type FormEvent, type ReactNode } from "react";
 import type { ToList } from "../../convex/lib/mealRules";
+import type { Kept } from "../../convex/lib/shopping";
 import { MAX_OPEN_ITEMS, type ItemFields } from "../../convex/lib/shoppingRules";
 import { wordsOf } from "../../convex/lib/taskRules";
 import { PageMessage } from "../design/changedSince";
@@ -60,7 +61,7 @@ function Content({ from, children }: { from: string; children: ReactNode }) {
 
 export const ONLY_AT_ACT = <p className="meta">Only a Member with Act in Food puts the Ingredients on the list.</p>;
 
-type Line = Thing & { title: string };
+type Line = Thing & { title: string; batch?: number };
 type Props = {
   // Under which this page remembers what is at home, and its address.
   whose: string;
@@ -69,12 +70,14 @@ type Props = {
   list: ShoppingList;
   // The Meals that these are for, which are on the list from then on.
   meals?: readonly ToList[];
+  // Another one for the Meals after these, for which other things are at home.
+  batch?: number;
   // Which of them want a thing, once somebody asks.
   wantsOf?: (thing: Thing) => string;
   children: ReactNode;
 };
 
-export function AtHome({ whose, from, sources, list, meals = [], wantsOf, children }: Props) {
+export function AtHome({ whose, from, sources, list, meals = [], batch, wantsOf, children }: Props) {
   const { bringIn, isBringing, held } = useShoppingChanges();
   const pages = useRecipePages();
   const open = useMemo(() => withoutTicked(list.open, held), [list, held]);
@@ -83,8 +86,8 @@ export function AtHome({ whose, from, sources, list, meals = [], wantsOf, childr
       thingsOf(
         sources,
         open.map(({ name }) => name),
-      ).map((one): Line => ({ ...one, title: one.name })),
-    [sources, open],
+      ).map((one): Line => ({ ...one, title: one.name, batch })),
+    [sources, open, batch],
   );
   const { comes, gets, same } = useMemo(() => withAmounts(choose(things, { titles: open.map(({ name }) => name), room: Infinity }, false), open), [things, open]);
   const isHome = (line: Line) => isAtHome(pages, whose, line);
@@ -97,7 +100,8 @@ export function AtHome({ whose, from, sources, list, meals = [], wantsOf, childr
   const isDone = isNothing && over.length === 0 && meals.length > 0;
 
   const has = (lines: Line[], { number }: Line) => lines.some((line) => line.number === number);
-  const amountThere = (line: Line) => open.find((item) => wordsOf(item.name) === wordsOf(line.name))?.amount;
+  const itemThere = (line: Line) => open.find((item) => wordsOf(item.name) === wordsOf(line.name));
+  const amountThere = (line: Line) => itemThere(line)?.amount;
   // It stays there with the amount it has, which can be less than is needed. The same
   // amount is that of this Recipe, put there before. These Meals were not there yet, so
   // for them it is one for something else.
@@ -106,9 +110,14 @@ export function AtHome({ whose, from, sources, list, meals = [], wantsOf, childr
   function submit(e: FormEvent) {
     e.preventDefault();
     if (isNothing && !isDone) return;
-    const notAdded = same.filter(isNotAdded).map((line) => `${line.name} (${amountThere(line) ?? "no amount"} there, ${line.amount} here)`);
+    const sent = [...coming, ...getting];
+    const notAdded = same.filter(isNotAdded).map((line): Kept => ({ name: line.name, there: amountThere(line), amount: line.amount! }));
+    const cut = sent.filter(({ isCut }) => isCut).map(({ name }) => name);
     // Where something has no room, the Meals stay here, for the next time.
-    bringIn([...coming, ...getting].map(({ name, amount }): ItemFields => ({ name, ...(amount !== undefined && { amount }) })), over.length, from, over.length === 0 ? meals : [], notAdded);
+    const isAll = over.length === 0 && meals.length > 0;
+    // They count on what is there: once they are on the list, nobody looks again.
+    const onList = same.flatMap((line) => itemThere(line) ?? []).map(({ _id, version }) => ({ itemId: _id, version }));
+    bringIn(sent.map(({ name, amount }): ItemFields => ({ name, ...(amount !== undefined && { amount }) })), over.length, from, { notAdded, cut, ...(isAll && { meals, onList }) });
   }
 
   function noteOf(line: Line): string {
@@ -119,7 +128,7 @@ export function AtHome({ whose, from, sources, list, meals = [], wantsOf, childr
     }
     if (isHome(line)) return "At home";
     const onList = has(gets, line) ? "On the list already, gets this amount" : has(over, line) ? "No room on the list" : "";
-    return [wasAtHome(pages, whose, line.name) && "More than when you ticked it", onList].filter(Boolean).join(". ");
+    return [wasAtHome(pages, whose, line) && "More than when you ticked it", onList, line.isCut && "Not all of it fits here: add the rest to the list yourself"].filter(Boolean).join(". ");
   }
 
   return (

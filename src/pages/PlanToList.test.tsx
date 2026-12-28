@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_OPEN_ITEMS } from "../../convex/lib/shoppingRules";
 import App from "../App";
 import { leftBehind } from "../test/leftBehind";
-import { kitchen, meal, mealElsewhere, planElsewhere, recipeMeal, startKitchen } from "../test/mealBackend";
+import { kitchen, meal, mealElsewhere, planElsewhere, recipeMeal, startKitchen, type StoredMark } from "../test/mealBackend";
 import { edited, elsewhere, holdLine, item, recipe, recipeElsewhere, refresh, shop } from "../test/shoppingBackend";
 import { dana, kim, theo } from "../test/taskBackend";
 
@@ -312,7 +312,8 @@ describe("a Meal that is on the list", () => {
     show(`/food/plan/${WED}/dinner`);
     expect(page()).toContain("It was put on the Shopping List");
     await press("Take it off the plan");
-    expect(statuses().join()).toContain("Lentil soup is off the plan: dinner on Wednesday, January 6. What Lentil soup needs is still on the Shopping List.");
+    // Whether it is there still, or somebody bought it by now, is not for this page to say.
+    expect(statuses().join()).toContain("Lentil soup is off the plan: dinner on Wednesday, January 6. What Lentil soup needed was put on the Shopping List before, and this changes nothing there.");
     await press("Undo");
     expect(kitchen.meals.some(({ recipeId, _id }) => recipeId === "soup" && kitchen.marks[_id]?.at === 7)).toBe(true);
     cleanup();
@@ -339,18 +340,18 @@ describe("a Meal that is on the list", () => {
     expect(page()).not.toContain("It was put on the Shopping List");
   });
 
-  it("says what is on the list still when it becomes another one, or feeds more", async () => {
+  it("says that the list stays as it is when it becomes another one, or feeds more", async () => {
     kitchen.marks = { wed: LISTED };
     show(`/food/plan/${WED}/dinner`);
     await press("Who eats");
     fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "8" } });
     await act(async () => void fireEvent.submit(screen.getByRole("form", { name: "Who eats" })));
-    expect(statuses()).toEqual(["Who eats Lentil soup is saved. The Shopping List has what it needed before."]);
+    expect(statuses()).toEqual(["Who eats Lentil soup is saved. What Lentil soup needed was put on the Shopping List before, and this changes nothing there."]);
     cleanup();
     show(`/food/plan/${WED}/dinner`);
     await press("Choose something else");
     await press(/^Leftovers/);
-    expect(statuses()).toEqual(["Dinner on Wednesday, January 6: Leftovers, and not Lentil soup. What Lentil soup needs is still on the Shopping List."]);
+    expect(statuses()).toEqual(["Dinner on Wednesday, January 6: Leftovers, and not Lentil soup. What Lentil soup needed was put on the Shopping List before, and this changes nothing there."]);
   });
 });
 
@@ -446,7 +447,70 @@ describe("one press", () => {
     await act(async () => elsewhere((items) => [...items, item("onions", "Onions", { amount: "1" })]));
     await answer();
     expect(onIt()).toContain("Onions: 1");
-    expect(statuses()).toContain("These 2 Meals are done. 4 Items came on the list. 1 was there already. Look there whether its amount is enough.");
+    expect(statuses()).toContain("These 2 Meals are done. 4 Items came on the list. 1 was there already. Not added, because the list has an amount already: Onions (1 there, 4 here). Change it there if that is too little.");
+  });
+
+  it.each([
+    ["got it", { status: "got", gotAt: NOW, version: 2 } as const, "onions: 4 · Without “chopped”", ["milk: 1 cup", "onions: 4", "peas: 500 g", "red lentils: 200 g", "salt"]],
+    ["needs less of it", { amount: "1", version: 2 } as const, "– Onions: 4 · On the list already: 1. This amount is not added · Without “chopped”", ["Onions: 1", "milk: 1 cup", "peas: 500 g", "red lentils: 200 g", "salt"]],
+  ])("is refused when it counts on an Item of the list, and somebody %s first", async (_name, change, now, all) => {
+    startKitchen({ recipes: RECIPES, meals: WEEK, items: [item("onions", "Onions", { amount: "10" })] });
+    show();
+    expect(things()[0]).toBe("– Onions: 4 · On the list already: 10. This amount is not added · Without “chopped”");
+    const answer = holdLine();
+    await send();
+    await act(async () => edited("onions", change));
+    await answer();
+    expect(alerts()).toEqual(["The Ingredients are not on the Shopping List. Something that these Meals need left the Shopping List or changed there just now. Look at it again, then press once more"]);
+    expect(listed()).toEqual([]);
+    expect(things()[0]).toBe(now);
+    await send();
+    expect(listed()).toEqual(["fri", "wed"]);
+    expect(onIt()).toEqual(all);
+  });
+
+  it("asks anew what is at home for the Meals after these, and not when it is taken back", async () => {
+    show();
+    await tick("salt");
+    await tick("onions");
+    await send();
+    await act(async () => planElsewhere((all) => [...all, recipeMeal("sat", SAT, "soup")]));
+    expect(heading()).toBe("For this Meal");
+    // Two onions are no more than the four of before, but those are for the other Meals.
+    expect([things()[0], things().at(-1)]).toEqual(["onions: 2", "salt"]);
+    await tick("salt");
+    expect(things().at(-1)).toBe("✓ salt: At home");
+    await act(async () => planElsewhere((all) => all.filter(({ _id }) => _id !== "sat")));
+    await press("Take that back");
+    expect(things().filter((one) => /salt|onions/.test(one))).toEqual(["✓ onions: 4 · At home · Without “chopped”", "✓ salt: At home"]);
+  });
+
+  it("keeps what is at home where the Recipes say as much in other words", async () => {
+    startKitchen({ recipes: [recipe("a", "Chili", { servings: "4", ingredients: "2 onions\n1 kg rice" }), recipe("b", "Curry", { servings: "4", ingredients: "1 onion\n500 g rice" })], meals: [recipeMeal("a", THU, "a"), recipeMeal("b", FRI, "b")] });
+    show();
+    await press("Choose the Meals");
+    await choose(/^Fri/);
+    await tick("onions");
+    await tick("rice");
+    await choose(/^Fri/);
+    await choose(/^Thu|^Tomorrow/);
+    expect(things()).toEqual(["✓ onion: 1 · At home", "✓ rice: 500 g · At home"]);
+    await choose(/^Thu|^Tomorrow/);
+    expect(things()).toEqual(["onions: 3 · More than when you ticked it", "rice: 1.5 kg · More than when you ticked it"]);
+  });
+
+  it("says where an Item does not hold all of an amount, before the press and after it", async () => {
+    startKitchen({ recipes: [recipe("a", "Chili", { servings: "4", ingredients: `${Array.from({ length: 12 }, (_, i) => `1 can (${i + 1} oz) beans`).join("\n")}\n1 onion` })], meals: [recipeMeal("a", THU, "a")] });
+    show();
+    expect(things()[0]).toMatch(/^beans: 1 can \(1 oz\) \+ .*… · Not all of it fits here: add the rest to the list yourself$/);
+    expect(things()[1]).toBe("onion: 1");
+    await send();
+    expect(statuses()).toContain("That Meal is done. 2 Items came on the list. Not all of the amount fits for beans: add the rest there yourself.");
+    await press("Take that back");
+    await tick("beans");
+    expect(things()[0]).toMatch(/… · At home$/);
+    await send();
+    expect(statuses()).toContain("That Meal is done. 1 Item came on the list.");
   });
 
   it("marks the Meals when all is at home", async () => {
@@ -458,6 +522,37 @@ describe("one press", () => {
     await press("Take that back");
     expect(listed()).toEqual([]);
     expect(statuses()).toContain("Taken back.");
+  });
+
+  it("says which Meals somebody else put there again, so that these stay", async () => {
+    show();
+    for (const name of ["onions", "red lentils", "milk", "salt", "peas"]) await tick(name);
+    await press("Nothing to add: these Meals are done");
+    const later = (mark: StoredMark): StoredMark => ({ ...mark, at: mark.at + 1, was: mark });
+    kitchen.marks = { ...kitchen.marks, wed: later(kitchen.marks.wed) };
+    await press("Take that back");
+    expect(listed()).toEqual(["wed"]);
+    expect(statuses()).toContain("Taken back. 1 of these Meals stays on the list: somebody put it there again since.");
+  });
+
+  it("does not say that it took back what it did not", async () => {
+    show();
+    for (const name of ["onions", "red lentils", "milk", "salt", "peas"]) await tick(name);
+    await press("Nothing to add: these Meals are done");
+    kitchen.marks = Object.fromEntries(Object.entries(kitchen.marks).map(([id, mark]) => [id, { ...mark, at: mark.at + 1 }]));
+    await press("Take that back");
+    expect(statuses()).toContain("These Meals stay on the list: somebody put them there again since.");
+  });
+
+  it("leaves a Meal that was there before as it was then", async () => {
+    kitchen.marks = { wed: { recipeId: "soup", at: 7, print: `1 of ${soup.ingredients}` } };
+    show();
+    await press("Choose the Meals");
+    await choose(/^Today/);
+    await send();
+    await press("Take that back");
+    expect(choices()).toEqual(["✓ Today: Lentil soup · on the list already", "✓ Fri: Pasta with peas"]);
+    expect(kitchen.marks.wed.at).toBe(7);
   });
 
   it("keeps the Meals here when the list has no room for all of it", async () => {
@@ -597,6 +692,18 @@ describe("the page", () => {
     show(`/food/plan/week?from=${WED}`);
     expect(link("See the Meal Plan")).toBeInTheDocument();
     expect(hasLink("Add what we need to the list")).toBe(false);
+  });
+
+  it.each([
+    ["2027-01-13", "2027-01-19", true],
+    // The page of the list goes two weeks from today.
+    ["2027-01-20", "2027-01-20", false],
+  ])("of a week from %s with a dinner on %s, is offered: %s", (from, date, isIt) => {
+    const week = Array.from({ length: 7 }, (_, i) => new Date(Date.parse(`${from}T00:00Z`) + i * 86_400_000).toISOString().slice(0, 10));
+    startKitchen({ recipes: RECIPES, meals: week.map((one) => (one === date ? recipeMeal(one, one, "soup") : meal(one, one, "Tacos"))) });
+    show(`/food/plan/week?from=${from}`);
+    expect(link("See the Meal Plan")).toBeInTheDocument();
+    expect(hasLink("Add what we need to the list")).toBe(isIt);
   });
 
   it("is offered beside this week alone, because it begins today", () => {

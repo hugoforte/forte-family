@@ -67,8 +67,9 @@ export function useOtherRecipe(whose: string): string | null {
 // `news` is what came of a change, and `at` the address of the page that says it.
 // `atHome` has the things of one Recipe, or of the Meals on their way to the Shopping List
 // (`whose`), as they were when somebody ticked them, and which of those Meals somebody
-// took in or left out.
-type Ticked = Pick<Thing, "name" | "amount" | "wants">;
+// took in or left out. What was at home for some Meals is used up by them: `batch` tells
+// their ticks from those for the Meals of the next press.
+type Ticked = Pick<Thing, "name" | "amount" | "wants"> & { batch?: number };
 type State = { search: string; atHome: { whose: string; things: readonly Ticked[]; picked: Readonly<Record<string, boolean>> } | null; news: { at: string; message: Message } | null };
 // What became of "Read it" in the form of a new Recipe: under way, the site that the
 // form was filled from, or why it was not.
@@ -95,13 +96,15 @@ export function useRecipePages(): Pages {
 }
 
 const homeOf = ({ atHome }: State, whose: string) => (atHome?.whose === whose ? atHome : { whose, things: [], picked: {} });
-const tickedOf = (state: State, whose: string, name: string) => homeOf(state, whose).things.find((one) => isSameThing(one.name, name));
-export const wasAtHome = (state: State, whose: string, name: string): boolean => tickedOf(state, whose, name) !== undefined;
+type Which = Pick<Ticked, "name" | "batch">;
+const isSameTick = (one: Which, other: Which) => one.batch === other.batch && isSameThing(one.name, other.name);
+const tickedOf = (state: State, whose: string, thing: Which) => homeOf(state, whose).things.find((one) => isSameTick(one, thing));
+export const wasAtHome = (state: State, whose: string, thing: Which): boolean => tickedOf(state, whose, thing) !== undefined;
 
 // Four onions at home are not the six that it takes once another Meal wants some. A thing
 // without any amount is at home however many want it.
 export function isAtHome(state: State, whose: string, thing: Ticked): boolean {
-  const had = tickedOf(state, whose, thing.name);
+  const had = tickedOf(state, whose, thing);
   return had !== undefined && (thing.amount === undefined || isEnough(had.wants, thing.wants));
 }
 export const pickedOf = (state: State, whose: string): Readonly<Record<string, boolean>> => homeOf(state, whose).picked;
@@ -150,10 +153,11 @@ export function RecipePagesProvider({ children }: { children: ReactNode }) {
   const ways = useMemo(
     () => ({
       look: (search: string) => setState((now) => ({ ...now, search })),
-      tickAtHome: (whose: string, { name, amount, wants }: Ticked) =>
+      tickAtHome: (whose: string, { name, amount, wants, batch }: Ticked) =>
         setState((now) => {
           const home = homeOf(now, whose);
-          const [thing, others] = [{ name, amount, wants }, home.things.filter((one) => !isSameThing(one.name, name))];
+          const thing = { name, amount, wants, batch };
+          const others = home.things.filter((one) => !isSameTick(one, thing));
           return { ...now, atHome: { ...home, things: isAtHome(now, whose, thing) ? others : [...others, thing] } };
         }),
       pickMeal: (whose: string, key: string, isIn: boolean) =>

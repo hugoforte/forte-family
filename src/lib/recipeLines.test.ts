@@ -137,6 +137,9 @@ describe("an Ingredient as an Item", () => {
     const [onions] = thingsToBuy(Array.from({ length: 100 }, (_, i) => `1 can (${i + 1} oz) onions`).join("\n"), []);
     expect(onions.amount).toMatch(/^1 can \(1 oz\) \+ 1 can \(2 oz\) \+ .*…$/);
     expect(onions.amount!.length).toBeLessThanOrEqual(MAX_ITEM_AMOUNT);
+    // And says that this is not all of it.
+    expect(onions.isCut).toBe(true);
+    expect(thingsToBuy("1 can (1 oz) onions\n1 can (2 oz) onions", [])[0].isCut).toBeUndefined();
   });
 });
 
