@@ -109,7 +109,7 @@ const MEETING: Record<string, (w: World) => Args[]> = {
   addLine: ({ hidden: { meeting, past } }) => [{ meeting, place: "c-sam-first", key: "line-new-1", kind: "minute", text: "x" }, { meeting: past, place: "=improve", key: "line-new-2", kind: "decision", text: "x" }, { meeting }],
   changeLine: ({ hidden: { meeting, line } }) => [{ meeting, key: line, version: 1, kind: "minute", text: "x" }, { meeting }],
   deleteLine: ({ hidden: { meeting, line } }) => [{ meeting, key: line, version: 1 }],
-  keepNoWords: ({ hidden: { meeting, task } }) => [{ meeting, item: "c-sam-first", tasks: [task] }, { meeting, item: "g-pat-secret", tasks: [] }],
+  keepNoWords: ({ hidden: { meeting, task } }) => [{ meeting, item: "c-sam-first", tasks: [task] }, { meeting, item: "c-sam-first", tasks: [task], asks: [], keepsTasks: false }, { meeting, item: "g-pat-secret", tasks: [] }],
   bringBack: ({ hidden: { meeting, past } }) => [{ meeting, item: "h-pat-moved" }, { meeting: past, item: "c-sam-first" }],
   makeTask: ({ hidden: { meeting, past, line } }) => [{ meeting, line, title: "x" }, { meeting: past, line: "line-secret-1", title: "x" }],
   takeBackTask: ({ hidden: { meeting, task } }) => [{ meeting, task }],

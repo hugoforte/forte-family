@@ -245,6 +245,16 @@ describe("a Parents' Meeting", () => {
     expect((await record(f, meeting)).lines.map(({ key }) => key)).toEqual(["line-b-sam", "line-c-sam"]);
   });
 
+  // Were one of a Parent gone, the one that stays would be a Child's, and nobody is told that.
+  it("treats all that was taken out of the Family Meeting alike, whoever wrote it", async () => {
+    const f = await everybody();
+    for (const who of ["alex", "sam"] as const) await putItem(f, `a-${who}`, { addedBy: f.ids[who], status: "apart" });
+    const meeting = await start(f);
+    for (const who of ["alex", "sam"]) await write(f, meeting, `a-${who}`, `line-${who}`);
+    expect((await record(f, meeting, "pat")).items).toEqual(["alex", "sam"].map((who) => ({ key: `a-${who}`, text: `a-${who}-word`, isTalked: true, stays: true })));
+    expect((await agenda(f, "pat")).first.map(({ key }) => key)).toEqual(["a-alex", "a-sam"]);
+  });
+
   it("lets a question of a Child to a Parent wait, also when its words go from the record", async () => {
     const f = await atHome();
     await f.as.pat.mutation(api.access.set, { subject: { kind: "member", memberId: f.ids.sam }, area: "meetings", level: "suggest" });
@@ -337,6 +347,27 @@ describe("a Task that came of a Parents' Meeting", () => {
     expect(await read(f, task, "sam")).toEqual({ ...(await read(f, plain, "sam")), _id: task, version: 3, createdAt: expect.any(Number) });
     expect((await f.as.pat.query(own.tasks, { meeting }))!.tasks.map(({ who }) => who)).toEqual(["Sam"]);
     await change(f, "pat", task, { title: "Ask the coach twice" });
+  });
+
+  // Once everyone sees the Task, a Child asks for things about it, and the Meeting notes that
+  // for the day on which its words go.
+  it("that everyone sees by then goes with the words as any Task that somebody deletes, for a Child who asked about it", async () => {
+    const f = await atHome();
+    const meeting = await start(f);
+    await write(f, meeting, "a-pat", "line-key-1");
+    const { task } = (await f.as.pat.mutation(own.makeTask, { meeting, line: "line-key-1", title: "secret-title" })) as { task: string };
+    await change(f, "pat", task, { shownTo: "everyone", isTold: true });
+    expect(await f.as.robin.mutation(api.tasks.remove, { taskId: task, version: 2 })).toMatchObject({ status: "proposed" });
+    const ask = (await f.as.pat.query(api.proposals.pending, {})).entries[0]._id;
+    const ofRobin = async () => JSON.stringify([await f.as.robin.query(api.proposals.mine, {}), await f.as.robin.query(api.tasks.list, { whose: "everyone", limit: 100 })]);
+    expect(await ofRobin()).toContain("secret-title");
+    expect(await ofRobin()).not.toMatch(/meeting/i);
+    await f.as.pat.mutation(api.proposals.decide, { proposalId: ask, approve: false });
+    expect(await ofRobin()).not.toMatch(/meeting/i);
+    await f.as.alex.mutation(own.keepNoWords, { meeting, item: "a-pat", tasks: [task], asks: [], keepsTasks: false });
+    expect(await rowsOf(f, "tasks")).toEqual([]);
+    expect(await ofRobin()).not.toMatch(/secret-title|meeting/i);
+    expect(JSON.stringify(await f.as.pat.query(api.activity.recent, {}))).not.toMatch(/secret-title|Parents' Meeting/);
   });
 
   it("is asked about too as the next one of a Task that repeats, and in a Project that is shown anew", async () => {

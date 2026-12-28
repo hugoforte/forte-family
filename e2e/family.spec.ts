@@ -647,7 +647,8 @@ test("a Parent holds a Parents' Meeting about what a Child wrote, and the Child 
   // The Task is an ordinary one of the Parents, which a Parent deletes, and then the Meeting.
   await parent.getByRole("link", { name: task }).click();
   parent.on("dialog", (dialog) => void dialog.accept());
-  await parent.getByRole("button", { name: "Delete" }).click();
+  // The page of the Meeting has buttons that begin with this word too, until this one is there.
+  await parent.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(parent.getByRole("heading", { level: 1, name: "Tasks", exact: true })).toBeVisible();
   await parent.goto("/meetings/parents");
   await open();
