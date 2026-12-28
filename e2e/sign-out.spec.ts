@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Browser, Page } from "@playwright/test";
 import { decodeJwt } from "jose";
 import { expect, test } from "./test";
 import { TEST_ACCOUNTS } from "../convex/seedData";
@@ -81,6 +81,8 @@ async function signOutOnline(page: Page, { losing }: { losing?: string } = {}): 
 async function signInOnce(page: Page, who: Who): Promise<{ signedInAt: number; askedWho: boolean; askedProof: boolean }> {
   await page.goto("/");
   const traded = page.waitForResponse((res) => new URL(res.url()).pathname === "/user_management/authenticate" && res.request().method() === "POST", { timeout: 60_000 });
+  // When the form fails, that is what to tell, and not that this never came.
+  traded.catch(() => {});
   await signInButton(page).click();
   const { askedWho } = await fillInForm(page, who);
   let askedProof = false;
@@ -98,6 +100,88 @@ async function staysIn(page: Page, { email }: { email: string }): Promise<void> 
   await page.reload();
   await expect(page.getByText(email)).toBeVisible();
 }
+
+function skipLoudly(why: string): void {
+  test.info().annotations.push({ type: "warning", description: why });
+  test.skip(true, why);
+}
+
+// Whether AuthKit lets a new account in on a device that knows nobody, with a
+// password and the code that proves the address. What goes wrong before AuthKit or
+// after it is the app's doing, and an error.
+async function letsIn(browser: Browser): Promise<boolean> {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const went = new Set<string>();
+  page.on("request", (request) => void (request.isNavigationRequest() && went.add(new URL(request.url()).pathname)));
+  try {
+    await withNewcomer("added", async (account) => void (await signInOnce(page, account)));
+    return true;
+  } catch (err) {
+    if (!went.has("/user_management/authorize") || went.has("/callback")) throw err;
+    return false;
+  } finally {
+    await context.close();
+  }
+}
+
+// For a test that goes through AuthKit's pages. They are not ours, and a change of
+// theirs has to stop no pull request that has nothing to do with it: the test is
+// then skipped, and says so. While a new account gets in, a failure is the app's
+// doing, or what WorkOS makes of a sign-out.
+let isAsKnown: Promise<boolean> | null = null;
+const formTest = test.extend<{ authKit: void }>({
+  authKit: [
+    async ({ browser }, use) => {
+      isAsKnown ??= letsIn(browser).then((isIn) => isIn || letsIn(browser));
+      if (!(await isAsKnown)) skipLoudly("skipped: AuthKit let no new account in, twice. Its pages changed, or are not well");
+      await use();
+    },
+    { auto: true, timeout: 180_000 },
+  ],
+});
+
+test("a yes to a question that was open when the Member signed out in another tab changes nothing", async ({ page }) => {
+  const changes: string[] = [];
+  await page.routeWebSocket(/\/api\/[^/]+\/sync$/, (socket) => {
+    const backend = socket.connectToServer();
+    socket.onMessage((message) => {
+      const { type, udfPath } = JSON.parse(String(message)) as { type: string; udfPath?: string };
+      if (type === "Mutation" && udfPath) changes.push(udfPath);
+      backend.send(message);
+    });
+  });
+  const title = `Water the plants ${Date.now()}`;
+  const chore = page.getByRole("list", { name: "To do" }).getByRole("listitem").filter({ hasText: title, has: page.getByRole("button") });
+  const deleteIt = chore.getByRole("button", { name: "Delete" });
+  await signInAs(page, TEST_ACCOUNTS.parent.email);
+  await page.goto("/chores");
+  const form = page.getByRole("form", { name: "Add a Chore" });
+  await form.getByLabel("Chore").fill(title);
+  await form.getByLabel("Points").fill("2");
+  await form.getByRole("button", { name: "Add" }).click();
+  await expect(chore).toBeVisible();
+
+  const asked = page.waitForEvent("dialog");
+  const pressed = deleteIt.click();
+  const question = await asked;
+  // As a sign-out in another tab leaves it: this page cannot hear of it now.
+  const other = await page.context().newPage();
+  await other.goto("/manifest.webmanifest");
+  await other.evaluate(() => localStorage.setItem("forteFamily.signedOut", String(Date.now())));
+  await other.evaluate((key) => localStorage.removeItem(key), tokenKey());
+  changes.length = 0;
+  await question.accept();
+  await pressed;
+  await expect(signInButton(page)).toBeVisible();
+  expect(changes).toEqual([]);
+
+  await signInAs(page, TEST_ACCOUNTS.parent.email);
+  await page.goto("/chores");
+  page.once("dialog", (dialog) => void dialog.accept());
+  await deleteIt.click();
+  await expect(chore).toHaveCount(0);
+});
 
 test("a session that ended without a connection is refused, and ends at WorkOS later", async ({ page }) => {
   await signInAs(page, TEST_ACCOUNTS.stranger.email);
@@ -126,7 +210,7 @@ test("a session that ended without a connection is refused, and ends at WorkOS l
   await expect.poll(async () => (await renew(live)) === null).toBe(true);
 });
 
-test("after a sign-out without a connection AuthKit asks for a new sign-in", async ({ page }) => {
+formTest("after a sign-out without a connection AuthKit asks for a new sign-in", async ({ page }) => {
   test.slow();
   await withOwnAccount(async (account) => {
     await page.goto("/");
@@ -173,7 +257,7 @@ test("after a sign-out without a connection AuthKit asks for a new sign-in", asy
   });
 });
 
-test("one tap is enough after every kind of sign-out", async ({ page }) => {
+formTest("one tap is enough after every kind of sign-out", async ({ page }) => {
   test.setTimeout(180_000);
   await withOwnAccount(async (member) => {
     const first = await signInOnce(page, member);
@@ -203,7 +287,7 @@ test("one tap is enough after every kind of sign-out", async ({ page }) => {
 });
 
 for (const how of ["added", "invited"] as const) {
-  test(`on a shared tablet a Member who was ${how} and never signed in takes turns with another`, async ({ page }) => {
+  formTest(`on a shared tablet a Member who was ${how} and never signed in takes turns with another`, async ({ page }) => {
     test.setTimeout(180_000);
     await withOwnAccount((parent) =>
       withNewcomer(how, async (child) => {
@@ -236,7 +320,7 @@ for (const how of ["added", "invited"] as const) {
   });
 }
 
-test("the next to sign in after a sign-out without a connection gets a form of their own, and stays signed in", async ({ page }) => {
+formTest("the next to sign in after a sign-out without a connection gets a form of their own, and stays signed in", async ({ page }) => {
   test.slow();
   await withOwnAccount((first) =>
     withOwnAccount(async (next) => {
@@ -257,7 +341,7 @@ test("the next to sign in after a sign-out without a connection gets a form of t
   );
 });
 
-test("a note that is lost at a sign-out without a connection holds nobody up, and the next to sign in sees nothing of it", async ({ page }) => {
+formTest("a note that is lost at a sign-out without a connection holds nobody up, and the next to sign in sees nothing of it", async ({ page }) => {
   test.slow();
   const note = "Made up, and not saved.";
   await withOwnAccount(async (next) => {
@@ -282,7 +366,7 @@ test("a note that is lost at a sign-out without a connection holds nobody up, an
   });
 });
 
-test("a mark of a Dose that is on its way at a sign-out holds nobody up, and is not made for the next to sign in", async ({ page }) => {
+formTest("a mark of a Dose that is on its way at a sign-out holds nobody up, and is not made for the next to sign in", async ({ page }) => {
   test.slow();
   // No change gets through to the backend, so the Convex client goes on with it.
   const held: string[] = [];
@@ -323,13 +407,10 @@ test("a mark of a Dose that is on its way at a sign-out holds nobody up, and is 
 test.describe("with a code by email", () => {
   test.beforeEach(async () => {
     test.setTimeout(180_000);
-    if (await offersCode()) return;
-    const why = "skipped: Magic Auth is off in the test environment";
-    test.info().annotations.push({ type: "warning", description: why });
-    test.skip(true, why);
+    if (!(await offersCode())) skipLoudly("skipped: Magic Auth is off in the test environment");
   });
 
-  test("one tap is enough after a sign-out with a connection, and while WorkOS holds the old session open", async ({ page }) => {
+  formTest("one tap is enough after a sign-out with a connection, and while WorkOS holds the old session open", async ({ page }) => {
     await withMembersAccount(async (member) => {
       const first = await signInOnce(page, member);
       expect(first.askedWho).toBe(true);
@@ -352,7 +433,7 @@ test.describe("with a code by email", () => {
     });
   });
 
-  test("on a shared tablet two Members take turns after sign-outs without a connection", async ({ page }) => {
+  formTest("on a shared tablet two Members take turns after sign-outs without a connection", async ({ page }) => {
     await withMembersAccount((child) =>
       // This one has a password too, and does not use it.
       withOwnAccount(async ({ email }) => {
