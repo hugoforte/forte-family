@@ -141,12 +141,18 @@ describe("an Item that is put on the list", () => {
   });
 
   it("says another time each time that it is asked for again, and keeps its place in a list that came at once", () => {
-    // The Items of one list are a hundredth of a millisecond apart. A number is coarser in the year 2200.
-    for (const at of [NOW, Date.UTC(2200, 0, 1)]) {
-      const times = [at + 0.01];
-      for (let i = 0; i < 9; i++) times.push(askedAgain({ listedAt: times.at(-1)! }).listedAt);
-      expect(new Set(times).size).toBe(10);
-      expect(times.at(-1)).toBeLessThan(at + 0.02);
+    // The Items of one list are a hundredth of a millisecond apart. A number is coarser from the year 2039 on.
+    for (const [at, asks] of [
+      [NOW, 39],
+      [Date.UTC(2040, 0, 1), 19],
+      [Date.UTC(2200, 0, 1), 9],
+    ]) {
+      for (let place = 0; place < 100; place++) {
+        const times = [at + place / 100];
+        for (let i = 0; i < asks; i++) times.push(askedAgain({ listedAt: times.at(-1)! }).listedAt);
+        expect(new Set(times).size).toBe(asks + 1);
+        expect(times.at(-1)).toBeLessThan(at + (place + 1) / 100);
+      }
     }
   });
 });

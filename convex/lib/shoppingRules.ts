@@ -136,12 +136,15 @@ export function putOn(was: Item | null, { name, amount, aisle }: ItemFields & { 
   };
 }
 
-// In milliseconds: about the least that a number can add to a time until the year 2248.
-const LEAST_STEP = 1 / 1024;
+// The least that a number of this size can grow by: 1/4096 of a millisecond until the year
+// 2039, then twice that.
+const leastStep = (time: number) => 2 ** (Math.floor(Math.log2(time)) - 52);
 // Somebody asked for it while it is on the list, which stays as it is. It is no longer
 // that of whoever put it there alone: takeBack and takeOff know that by when it was put there.
-// The version stays, so a tick that is on its way from the shop counts.
-export const askedAgain = ({ listedAt }: Pick<Item, "listedAt">): Pick<Item, "listedAt"> => ({ listedAt: listedAt + LEAST_STEP });
+// The version stays, so a tick that is on its way from the shop counts. It keeps its place
+// too: the Items of one list are a hundredth of a millisecond apart (putSorted), so one of
+// them goes past the next only when it is asked for some 40 times before somebody gets it.
+export const askedAgain = ({ listedAt }: Pick<Item, "listedAt">): Pick<Item, "listedAt"> => ({ listedAt: listedAt + leastStep(listedAt) });
 
 // Bought this often, a thing is worth to be offered: twice may be chance.
 export const OFTEN = 3;
