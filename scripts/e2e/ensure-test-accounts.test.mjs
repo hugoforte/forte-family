@@ -11,6 +11,8 @@ let invitations;
 let asked;
 // The application of the environment that the key is of.
 let clientId;
+// How many sign-ins WorkOS refuses because there were too many.
+let tooMany;
 
 const json = (body, status = 200) => Response.json(body, { status });
 async function workos(input, { method = "GET", body } = {}) {
@@ -18,6 +20,7 @@ async function workos(input, { method = "GET", body } = {}) {
   const sent = body && JSON.parse(body);
   asked.push(`${method} ${pathname}`);
   if (pathname === "/user_management/authenticate") {
+    if (tooMany-- > 0) return json({ error: "rate_limit_exceeded" }, 429);
     const isRight = sent.client_id === clientId && users.some(({ email }) => email === sent.email) && sent.password === "a password";
     return isRight ? json({ refresh_token: "r" }) : json({ error: "invalid_client" }, 400);
   }
@@ -42,6 +45,7 @@ const changes = () => asked.filter((request) => request.startsWith("DELETE") || 
 
 beforeEach(() => {
   clientId = CLIENT_ID;
+  tooMany = 0;
   asked = [];
   users = [
     { id: "left", email: own(0), created_at: hoursAgo(2) },
@@ -57,6 +61,7 @@ beforeEach(() => {
   vi.spyOn(console, "log").mockImplementation(() => {});
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -82,6 +87,27 @@ describe("ensure-test-accounts", () => {
   it("stops, and clears nothing, with the key of another environment than the previews'", async () => {
     clientId = "client_of_another";
     await expect(run()).rejects.toThrow("not the environment of the previews");
+    expect(changes()).toEqual([]);
+  });
+
+  it("waits for its turn when other jobs signed the account in too often just now", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    tooMany = 2;
+    const ran = run();
+    await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1));
+    await vi.advanceTimersByTimeAsync(20_000);
+    await ran;
+    expect(asked.filter((request) => request.endsWith("/authenticate"))).toHaveLength(3);
+    expect(changes()).toHaveLength(2);
+  });
+
+  it("says so, and clears nothing, when its turn does not come", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    tooMany = Infinity;
+    const refused = expect(run()).rejects.toThrow("no more sign-ins of a test account for now");
+    await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1));
+    await vi.advanceTimersByTimeAsync(90_000);
+    await refused;
     expect(changes()).toEqual([]);
   });
 });
