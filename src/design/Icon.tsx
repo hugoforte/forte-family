@@ -46,6 +46,12 @@ const ICONS = {
       <path d="M15 9h5v10l-3-2.5h-6V13" />
     </>
   ),
+  notes: (
+    <>
+      <path d="M6 3h9l4 4v14H6z" />
+      <path d="M14 3v5h5M9 13h7M9 17h5" />
+    </>
+  ),
   proposals: (
     <>
       <path d="M4 13l2-8h12l2 8" />

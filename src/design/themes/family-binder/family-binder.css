@@ -64,6 +64,7 @@ html[data-ff-theme="family-binder"] {
   --indigo: #3c47a0; --indigo-paper: #e0e2f6;
   --basil: #3b7417; --basil-paper: #e2efd2;
   --plum: #7a3a94; --plum-paper: #f0e1f6;
+  --pencil: #4a4740; --pencil-paper: #e9e5dc;
   --walnut: #3b2f27; --walnut-paper: #ece3d5;
   --on-tone: #ffffff;
 
@@ -121,6 +122,7 @@ html[data-ff-theme="family-binder"] {
     --indigo: #a3acff; --indigo-paper: #1e2140;
     --basil: #9bd66a; --basil-paper: #1f2d14;
     --plum: #d9a5f2; --plum-paper: #2f1c39;
+    --pencil: #cfc8b8; --pencil-paper: #3b3831;
     --walnut: #e8dccb; --walnut-paper: #3e342b;
     --on-tone: #1a140f;
 
@@ -157,6 +159,7 @@ html[data-ff-theme="family-binder"] [data-area="calendar"] { --tone: var(--blue)
 html[data-ff-theme="family-binder"] [data-area="tasks"] { --tone: var(--indigo); --tone-soft: var(--indigo-paper); --tone-lit: #a3acff; }
 html[data-ff-theme="family-binder"] [data-area="food"] { --tone: var(--basil); --tone-soft: var(--basil-paper); --tone-lit: #9bd66a; }
 html[data-ff-theme="family-binder"] [data-area="meetings"] { --tone: var(--plum); --tone-soft: var(--plum-paper); --tone-lit: #d9a5f2; }
+html[data-ff-theme="family-binder"] [data-area="notes"] { --tone: var(--pencil); --tone-soft: var(--pencil-paper); --tone-lit: #cfc8b8; }
 html[data-ff-theme="family-binder"] :is([data-area="more"], [data-area="family"], [data-area="access"], [data-area="activity"], [data-area="notifications"], [data-area="theme"]) { --tone: var(--walnut); --tone-soft: var(--walnut-paper); --tone-lit: #e8dccb; }
 html[data-ff-theme="family-binder"],
 html[data-ff-theme="family-binder"] [data-area] {

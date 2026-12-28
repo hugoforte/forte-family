@@ -1197,6 +1197,39 @@ async function answerForPage(page: Page, recipe: Record<"name" | "servings" | "t
   return asked;
 }
 
+test("a Parent writes a Note, reads it, deletes it, and brings it back on a page that knows nothing of it", async ({ page }) => {
+  // Previews keep their data between runs, so each run writes its own Note.
+  const title = `Boiler ${Date.now()}`;
+  await page.goto("/more");
+  await page.getByRole("main").getByRole("link", { name: /^Notes\b/ }).click();
+  await page.getByRole("button", { name: "New Note" }).click();
+  const form = page.getByRole("form", { name: "New Note" });
+  await expect(form.getByText("Not for passwords or door codes.")).toBeVisible();
+  await form.getByLabel("Title").fill(title);
+  await form.getByLabel("Text").fill("When it drips:\n- Close the red valve\n- The bucket is in the shed");
+  await expectPhoneLayout(page);
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  await expect(page.getByText("Seen by: Everyone")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "When it drips" })).toBeVisible();
+  // Only the page has its title, not the address or the history of the browser.
+  expect(page.url()).not.toContain("Boiler");
+  expect(await page.title()).not.toContain("Boiler");
+  await expectPhoneLayout(page);
+
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Deleted. You can undo it here for 10 minutes." })).toBeVisible();
+  await expect(page.getByRole("link", { name: new RegExp(`^${title}`) })).toHaveCount(0);
+  await expectPhoneLayout(page);
+  await page.reload();
+  await page.getByRole("button", { name: `Undo: bring “${title}” back` }).click();
+  await expect(page.getByRole("status").filter({ hasText: `“${title}” is back.` })).toBeVisible();
+  await page.getByRole("link", { name: new RegExp(`^${title}`) }).click();
+  await expect(page.getByText("The bucket is in the shed")).toBeVisible();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page.getByText(`You deleted “${title}”.`)).toBeVisible();
+});
+
 test("a Parent has the form of a Recipe filled in from a link, checks it and adds it", async ({ page }) => {
   // Previews keep their data between runs, so each run adds its own Recipe.
   const name = `Leek pie ${Date.now()}`;

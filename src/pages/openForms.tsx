@@ -8,6 +8,7 @@ import { OpenItemProvider, useUnsavedItem } from "./openItem";
 import { OpenMedicationProvider, useUnsavedMedication } from "./openMedication";
 import { ROOMS } from "./meetingRoom";
 import { MeetingProvider, OpenActionProvider, OpenLineProvider, useUnsavedMeeting } from "./openMeeting";
+import { NotePagesProvider, OpenNoteProvider, pathOfNoteForm, useUnsavedNote } from "./openNote";
 import { OpenPasteProvider, PASTE_PATH, useUnsavedPaste } from "./openPaste";
 import { OpenProjectProvider, useUnsavedProject } from "./openProject";
 import { OpenRecipeProvider, pathOfRecipeForm, RecipePagesProvider, useUnsavedRecipe } from "./openRecipe";
@@ -46,8 +47,12 @@ export function OpenForms({ onUnsaved, children }: { onUnsaved: (unsaved: boolea
                                         <OpenLineProvider>
                                           <OpenActionProvider>
                                             <MeetingProvider>
-                                              <Watch onUnsaved={onUnsaved} />
-                                              {children}
+                                              <OpenNoteProvider>
+                                                <NotePagesProvider>
+                                                  <Watch onUnsaved={onUnsaved} />
+                                                  {children}
+                                                </NotePagesProvider>
+                                              </OpenNoteProvider>
                                             </MeetingProvider>
                                           </OpenActionProvider>
                                         </OpenLineProvider>
@@ -88,6 +93,7 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
   const template = useUnsavedTemplate();
   const newTask = useUnsavedNewTask();
   const recipe = useUnsavedRecipe();
+  const note = useUnsavedNote();
   const shopping = useUnsavedShopping();
   const plan = useUnsavedPlan();
   const isPlanning = plan !== null && plan.running.length > 0;
@@ -109,6 +115,7 @@ export function useUnsavedForms(): Unsaved & { what: string; places: Place[] } {
     { form: shopping?.hasNew ? shopping : null, what: "a new Item", pathname: SHOPPING_PATH },
     { form: shopping?.hasPasted || shopping?.bringing === SHOPPING_PASTE_PATH ? shopping : null, what: "a list of Items", pathname: SHOPPING_PASTE_PATH },
     { form: recipe, what: "a Recipe", pathname: pathOfRecipeForm(recipe?.form?.whose ?? "") },
+    { form: note, what: "a Note", pathname: pathOfNoteForm(note?.form?.whose ?? "") },
     ...(plan?.writtenAt ?? []).map((pathname) => ({ form: plan, what: "a Meal", pathname })),
     // The same words for both, which do not say that somebody has something for the Parents.
     { form: agenda?.hasNew ? agenda : null, what: "the Family Meeting", pathname: MEETINGS_PATH },

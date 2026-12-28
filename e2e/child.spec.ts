@@ -47,7 +47,7 @@ test("a Child's Home shows their Chores and Points, and nothing only a Parent de
   const main = page.getByRole("main");
   await expect(main.getByText(/^You have \d+ Points?\.$/)).toBeVisible();
   await expect(main.getByRole("heading", { name: "Your Chores" })).toBeVisible();
-  await expect(main.getByRole("list", { name: "Areas" }).getByRole("link")).toHaveCount(7);
+  await expect(main.getByRole("list", { name: "Areas" }).getByRole("link")).toHaveCount(8);
   await expect(main.getByRole("heading", { name: "Waiting for you" })).toHaveCount(0);
   await expect(main.getByText(/to confirm|to give/)).toHaveCount(0);
   await expectPhoneLayout(page);

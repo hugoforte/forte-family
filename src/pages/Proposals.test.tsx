@@ -36,7 +36,7 @@ vi.mock("convex/react", () => ({
     state.asked.push(name);
     if (name === "proposals:pending") return { entries: state.pending, more: state.more };
     if (name === "proposals:mine") return state.mine;
-    if (name === "recipes:asked" || name === "meetings:asked") {
+    if (name === "recipes:asked" || name === "meetings:asked" || name === "notes:asked") {
       const recipe = state.proposed[(args as { proposalId: string }).proposalId];
       if (recipe instanceof Error) throw recipe;
       return recipe;
@@ -129,6 +129,39 @@ describe("Proposals", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "Hide it" })[0]);
     expect(document.body.textContent).not.toMatch(/the cat/);
     state.proposed = {};
+    logged.mockRestore();
+  });
+
+  it("shows a Note that waits only once somebody asks, to a Parent and to the Child who wrote it", () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    state.asked = [];
+    const waiting = [entry("a", "pending", { area: "notes", kind: "note.add", summary: "Add a Note" }), entry("b", "pending", { area: "notes", kind: "note.delete", summary: "Delete a Note" })];
+    state.pending = waiting;
+    state.proposed = {
+      a: { title: "Books", text: "For the summer:\nthe one with the fox", shownTo: "owner" },
+      b: new ConvexError("This Proposal is not about a Note, or was decided already"),
+    };
+    render(<Proposals viewer={parent} />);
+    expect(state.asked).not.toContain("notes:asked");
+    expect(document.body.textContent).not.toMatch(/Books|fox/);
+    for (const button of screen.getAllByRole("button", { name: "Read it" })) fireEvent.click(button);
+    expect(screen.getByRole("group", { name: "The Note" }).textContent).toBe("BooksFor the summer:the one with the foxSeen by: This Child and the Parents");
+    expect(screen.getByRole("alert").textContent).toMatch(/was decided already/);
+    expect(screen.getAllByRole("button", { name: "Approve" })).toHaveLength(2);
+    cleanup();
+
+    state.asked = [];
+    state.mine = [waiting[0], entry("c", "declined", { area: "notes", kind: "note.add", summary: "Add a Note" })];
+    render(<Proposals viewer={child} />);
+    // What was decided is empty by now.
+    expect(screen.getAllByRole("button", { name: "Read it" })).toHaveLength(1);
+    expect(state.asked).not.toContain("notes:asked");
+    fireEvent.click(screen.getByRole("button", { name: "Read it" }));
+    expect(screen.getByRole("group", { name: "The Note" }).textContent).toMatch(/Seen by: Only you and your Parents$/);
+    fireEvent.click(screen.getByRole("button", { name: "Hide it" }));
+    expect(document.body.textContent).not.toMatch(/Books/);
+    state.proposed = {};
+    state.pending = [];
     logged.mockRestore();
   });
 

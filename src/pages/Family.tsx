@@ -16,11 +16,12 @@ type ThatGo = FunctionReturnType<typeof api.tasks.thatGo>;
 // (ADR-0014).
 function removeQuestion(name: string, thatGo: ThatGo | Error | undefined): string {
   const question = `Remove ${name} from the Family?`;
-  if (thatGo === undefined || thatGo instanceof Error || thatGo.privateTasks === null) return `${question} If they have Private Tasks, Projects or templates, those are deleted too.`;
+  if (thatGo === undefined || thatGo instanceof Error || thatGo.privateTasks === null) return `${question} If they have Private Tasks, Projects, templates or Notes, those are deleted too.`;
   const counts = ([["Task", thatGo.privateTasks], ["Project", thatGo.privateProjects ?? 0], ["template", thatGo.privateTemplates ?? 0]] as const).filter(([, count]) => count > 0);
-  if (counts.length === 0) return question;
+  const notes = "If they have Private Notes, those are deleted too.";
+  if (counts.length === 0) return `${question} ${notes}`;
   const what = inWords(counts.map(([one, count]) => `${count} Private ${one}${count === 1 ? "" : "s"}`));
-  return `${question} Deleted too: ${what}. What they shared stays.`;
+  return `${question} Deleted too: ${what}. ${notes} What they shared stays.`;
 }
 
 export function Family({ viewer }: { viewer: Doc<"members"> }) {

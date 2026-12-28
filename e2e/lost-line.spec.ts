@@ -101,6 +101,46 @@ test("without a line what a Child writes for the Family Meeting stays in its fie
   await expect(onAgenda(child)).toHaveCount(0);
 });
 
+test("without a line what a Child writes in a Note stays in its form, and once it is back the Note is there once, and Undo brings it back after the line was gone", async ({ signedIn }) => {
+  const [parent, child] = [await signedIn("parent"), await signedIn("child")];
+  const title = `The den in the yard ${Date.now()}`;
+  const row = (page: Page) => page.getByRole("list", { name: "For everyone" }).getByRole("link", { name: new RegExp(`^${title}`) });
+  for (const page of [parent, child]) {
+    await page.goto("/notes");
+    await expect(page.getByRole("link", { name: /^For the sitter/ })).toBeVisible();
+  }
+  await child.getByRole("button", { name: "New Note" }).click();
+  const form = child.getByRole("form", { name: "New Note" });
+  await expect(form.getByRole("button", { name: "Add", exact: true })).toBeVisible();
+
+  await child.context().setOffline(true);
+  await form.getByLabel("Title").fill(title);
+  await form.getByLabel("Text").fill("Three long sticks\nThe old sheet");
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(form.getByRole("button", { name: "Saving…" })).toBeVisible();
+  await expect(form.getByLabel("Text")).toHaveValue("Three long sticks\nThe old sheet");
+  await expectPhoneLayout(child);
+  await expect(row(parent)).toHaveCount(0);
+
+  await child.context().setOffline(false);
+  await expect(child.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  await expect(row(parent)).toHaveCount(1);
+
+  // The Note goes from the other phone only once the line is back, and once.
+  await child.context().setOffline(true);
+  await child.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(child.getByText("Deleting…")).toBeVisible();
+  await expect(row(parent)).toHaveCount(1);
+  await child.context().setOffline(false);
+  await expect(row(parent)).toHaveCount(0);
+  await child.getByRole("button", { name: `Undo: bring “${title}” back` }).click();
+  await expect(row(parent)).toHaveCount(1);
+  await row(child).click();
+  await expect(child.getByText("The old sheet")).toBeVisible();
+  await child.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(row(parent)).toHaveCount(0);
+});
+
 test("a connection that broke is made again, and what was done without it is sent once", async ({ signedIn }) => {
   const [parent, child] = [await signedIn("parent"), await signedIn("child")];
   const run = Date.now();

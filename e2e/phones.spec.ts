@@ -24,6 +24,7 @@ const FOR_BOTH = [
   ["/meetings", "Meetings"],
   ["/meetings/now", "Family Meeting"],
   ["/meetings/parts", "What the Meeting shows"],
+  ["/notes", "Notes"],
   ["/proposals", "Proposals"],
   ["/theme", "Theme"],
 ] as const;
@@ -113,6 +114,29 @@ for (const who of ["parent", "child"] as const) {
       await link.fill("");
       await form.getByRole("button", { name: "Cancel" }).tap();
       await expect(page.getByRole("button", { name: "New Recipe" })).toBeVisible();
+    });
+
+    test("opens a Note, what is not for everyone and the form of a new one, also with text twice as large, and none scrolls sideways", async ({ page }) => {
+      await page.goto("/notes");
+      await page.getByRole("button", { name: "Show: Not for everyone" }).tap();
+      // Made-up Notes of the seed (convex/seedData.ts), which no test changes.
+      await expect(page.getByRole("link", { name: who === "parent" ? /^What the plumber said/ : /^Books I want to read/ })).toBeVisible();
+      await expectPage(page, "Notes");
+      await page.getByRole("link", { name: /^For the sitter/ }).tap();
+      await expect(page.getByText("The spare blankets are in the hall closet.")).toBeVisible();
+      await expectPage(page, "For the sitter");
+      await page.getByRole("link", { name: "Back to Notes" }).tap();
+      await page.getByRole("button", { name: "New Note" }).tap();
+      const form = page.getByRole("form", { name: "New Note" });
+      await expect(form.getByRole("button", { name: "Add", exact: true })).toBeVisible();
+      await expect(form.getByText(/^Alex Example.* can read it\. So can whoever joins the Family later\.$/)).toBeVisible();
+      // The warning, which stops nothing, and a line with no place to break.
+      await form.getByLabel("Text").fill(`Password: ${"example-".repeat(12)}7`);
+      await expect(form.getByRole("status").filter({ hasText: "This looks like a password or a code." })).toBeVisible();
+      await expectPage(page, "New Note");
+      await form.getByLabel("Text").fill("");
+      await form.getByRole("button", { name: "Cancel" }).tap();
+      await expect(page.getByRole("button", { name: "New Note" })).toBeVisible();
     });
 
     test("opens a past Meeting and what was said in it, also with text twice as large, and it does not scroll sideways", async ({ page }) => {
@@ -219,6 +243,34 @@ test.describe("with text twice as large", () => {
     await page.getByRole("form", { name: `Change ${name}` }).getByRole("button", { name: "Take it off the list" }).tap();
     await expect(page.getByText(`“${name}” is off the list.`)).toBeVisible();
     await expect(box).toHaveCount(0);
+  });
+
+  test("a Parent writes a Note with a title and a link that have no place to break, changes it and deletes it", async ({ page }) => {
+    const run = Date.now();
+    // Without a capital letter: the twin keeps no data that looks like a token.
+    const title = `${"dishwasherfilter".repeat(4)}${run}`;
+    const link = `https://example.com/${"a-long-name-".repeat(15)}`;
+    await page.goto("/notes");
+    await textSize(page, "200%");
+    await page.getByRole("button", { name: "New Note" }).tap();
+    const form = page.getByRole("form", { name: "New Note" });
+    await form.getByLabel("Title").fill(title);
+    await form.getByLabel("Text").fill(`The filter:\n- Under the lower rack\n${link}`);
+    await expectPhoneLayout(page);
+    await form.getByRole("button", { name: "Add", exact: true }).tap();
+    await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+    // Text stays text: nothing in it can be pressed.
+    await expect(page.getByText(link)).toBeVisible();
+    await expect(page.getByRole("link", { name: link })).toHaveCount(0);
+    await expectPhoneLayout(page);
+    await page.getByRole("button", { name: "Change", exact: true }).tap();
+    await expect(page.getByRole("form", { name: "Change a Note" })).toBeVisible();
+    await expectPhoneLayout(page);
+    await page.getByRole("button", { name: "Cancel" }).tap();
+    await page.getByRole("button", { name: "Delete", exact: true }).tap();
+    await expect(page.getByText(`You deleted “${title}”.`)).toBeVisible();
+    await expectPhoneLayout(page);
+    await expect(page.getByRole("link", { name: title })).toHaveCount(0);
   });
 
   test("a Parent writes something for the Family Meeting, opens its options and takes it off", async ({ page }) => {

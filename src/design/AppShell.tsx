@@ -52,6 +52,8 @@ const BACK = [
   { from: "/meetings/parts", to: "/meetings", label: "Meetings" },
   { from: "/meetings/now", to: "/meetings", label: "Meetings" },
   { from: "/meetings/past/:id", to: "/meetings", label: "Meetings" },
+  { from: "/notes", to: "/more", label: "More" },
+  { from: "/notes/:id", to: "/notes", label: "Notes" },
   { from: "/health/add", to: "/health", label: "Health" },
   { from: "/health/trends", to: "/health", label: "Health" },
   { from: "/health/visits", to: "/health", label: "Health" },

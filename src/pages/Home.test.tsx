@@ -508,6 +508,13 @@ describe("the Areas", () => {
     expect([...state.asked].filter((name) => name.startsWith("meetings:"))).toEqual(["meetings:isShown"]);
   });
 
+  it.each([dana, theo])("have one for Notes with the same words for everyone, that asks for no Note, for $name", (viewer) => {
+    state.answers["notes:isShown"] = true;
+    show(viewer);
+    expect(link("Notes What somebody will look up again")).toHaveAttribute("href", "/notes");
+    expect([...state.asked].filter((name) => name.startsWith("notes:"))).toEqual(["notes:isShown"]);
+  });
+
   it("tell a Child their Points, not what a Parent has to confirm", () => {
     show(theo);
     expect(link("Chores and Rewards 62 Points")).toBeInTheDocument();

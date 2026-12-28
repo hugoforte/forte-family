@@ -16,7 +16,7 @@ export type Part = { heading: string | null; lines: RecipeLine[] };
 
 // A short line that ends with a colon, such as "For the sauce:".
 const LONGEST_HEADING = 60;
-const isHeading = (text: string) => text.endsWith(":") && text.length <= LONGEST_HEADING;
+export const isHeading = (text: string) => text.endsWith(":") && text.length <= LONGEST_HEADING;
 
 // Without empty lines, and without the bullets, numbers and boxes in front unless
 // somebody wants them (keepMarks). A box that is ticked is a line like any other here.

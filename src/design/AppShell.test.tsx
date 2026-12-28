@@ -23,6 +23,7 @@ const state = vi.hoisted(() => ({
   // What shopping:isShown answers, or throws.
   hasFood: undefined as boolean | Error | undefined,
   hasMeetings: undefined as boolean | Error | undefined,
+  hasNotes: undefined as boolean | Error | undefined,
 }));
 
 vi.mock("convex/react", async () => {
@@ -32,7 +33,7 @@ vi.mock("convex/react", async () => {
     state.asked.push(name);
     if (name === "family:get") return state.family;
     if (name === "health:people") return state.people;
-    const answer = { "proposals:pending": state.pending, "calendar:isShown": state.hasCalendar, "tasks:isShown": state.hasTasks, "shopping:isShown": state.hasFood, "meetings:isShown": state.hasMeetings }[name];
+    const answer = { "proposals:pending": state.pending, "calendar:isShown": state.hasCalendar, "tasks:isShown": state.hasTasks, "shopping:isShown": state.hasFood, "meetings:isShown": state.hasMeetings, "notes:isShown": state.hasNotes }[name];
     if (answer instanceof Error) throw answer;
     return answer;
   };
@@ -87,6 +88,7 @@ afterEach(() => {
   state.hasTasks = undefined;
   state.hasFood = undefined;
   state.hasMeetings = undefined;
+  state.hasNotes = undefined;
   state.signOut = () => {};
   localStorage.clear();
   state.forget.mockReset();
@@ -244,6 +246,14 @@ describe("the main navigation", () => {
       expect(currentTabs()).toEqual(["Meetings"]);
     });
 
+    it.each(["/notes", "/notes/n1"])("has Notes last, and marks them at %s", (path) => {
+      state.hasMeetings = true;
+      state.hasNotes = true;
+      showAt(path);
+      expect(within(areas()!).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Health", "/health"], ["Meetings", "/meetings"], ["Notes", "/notes"]]);
+      expect(currentTabs()).toEqual(["Notes"]);
+    });
+
     it.each([
       ["it is Off", false],
       ["it is not known yet", undefined],
@@ -357,6 +367,8 @@ describe("the way back", () => {
     ["/food/recipes", "More", "/more"],
     ["/food/recipe/r1", "Recipes", "/food/recipes"],
     ["/food/recipe/r1/list", "Recipe", "/food/recipe/r1"],
+    ["/notes", "More", "/more"],
+    ["/notes/n1", "Notes", "/notes"],
     ["/Family/", "More", "/more"],
   ])("from %s goes to %s", (path, label, to) => {
     showAt(path);

@@ -49,6 +49,8 @@ html[data-ff-theme="fridge-door"] {
   --green-ink: #166534;
   --purple: #7e22ce;
   --purple-ink: #6b21a8;
+  --brown: #7c4a2d;
+  --brown-ink: #5f3820;
   --on-tone: #ffffff;
   --gloss: rgb(255 255 255 / 0.34);
 
@@ -108,6 +110,8 @@ html[data-ff-theme="fridge-door"] {
     --green-ink: #86efac;
     --purple: #c084fc;
     --purple-ink: #d8b4fe;
+    --brown: #d6a27a;
+    --brown-ink: #e7c2a5;
     --on-tone: #1a1612;
     --gloss: rgb(255 255 255 / 0.42);
 
@@ -140,6 +144,8 @@ html[data-ff-theme="fridge-door"]:has(.shell[data-area="food"]),
 html[data-ff-theme="fridge-door"] [data-area="food"] { --tone: var(--green); --tone-ink: var(--green-ink); }
 html[data-ff-theme="fridge-door"]:has(.shell[data-area="meetings"]),
 html[data-ff-theme="fridge-door"] [data-area="meetings"] { --tone: var(--purple); --tone-ink: var(--purple-ink); }
+html[data-ff-theme="fridge-door"]:has(.shell[data-area="notes"]),
+html[data-ff-theme="fridge-door"] [data-area="notes"] { --tone: var(--brown); --tone-ink: var(--brown-ink); }
 /* What is no Area of its own has Home's. */
 html[data-ff-theme="fridge-door"] :is([data-area="more"], [data-area="family"], [data-area="access"], [data-area="activity"], [data-area="notifications"], [data-area="theme"]) { --tone: var(--orange); --tone-ink: var(--orange-ink); }
 /* Points are the Chores'. */
@@ -250,7 +256,7 @@ html[data-ff-theme="fridge-door"] .card.warn { border-color: var(--warn-line); b
 html[data-ff-theme="fridge-door"] .row:is(:hover, :active) { background: var(--tone-wash); }
 /* An Area's own link wears its magnet. */
 html[data-ff-theme="fridge-door"] .row-icon { width: 40px; height: 40px; border-radius: 13px; background: var(--tone-soft); color: var(--tone-ink); }
-html[data-ff-theme="fridge-door"] :is([data-area="chores"], [data-area="training"], [data-area="health"], [data-area="calendar"], [data-area="tasks"], [data-area="food"], [data-area="meetings"]) > .row-icon { background: var(--tone); color: var(--on-tone); box-shadow: var(--magnet); }
+html[data-ff-theme="fridge-door"] :is([data-area="chores"], [data-area="training"], [data-area="health"], [data-area="calendar"], [data-area="tasks"], [data-area="food"], [data-area="meetings"], [data-area="notes"]) > .row-icon { background: var(--tone); color: var(--on-tone); box-shadow: var(--magnet); }
 html[data-ff-theme="fridge-door"] .row-icon svg { width: 22px; height: 22px; }
 html[data-ff-theme="fridge-door"] .link-row { gap: 12px; min-height: 3.5rem; padding: 0.5rem 16px; border-radius: 1.125rem; color: var(--ff-ink); }
 html[data-ff-theme="fridge-door"] .chev,
@@ -459,5 +465,5 @@ html[data-ff-theme="fridge-door"] .btn:not(:disabled, [aria-disabled="true"], .b
   html[data-ff-theme="fridge-door"] :is(.page-head, .page-head:has(+ .seg), .page-home > .page-head) { min-height: 0; margin-top: 0; padding: 0; }
   html[data-ff-theme="fridge-door"] .page-head + .seg { margin-top: 0; }
   html[data-ff-theme="fridge-door"] :is(.btn-primary, .seg :is([aria-current="page"], [aria-pressed="true"])) { border-color: var(--tone); background: none; color: var(--tone-ink); box-shadow: none; }
-  html[data-ff-theme="fridge-door"] :is(.family-mark, .callout-star, .area-tile > svg, .row-icon, [data-area="chores"] > .row-icon, [data-area="training"] > .row-icon, [data-area="health"] > .row-icon, [data-area="calendar"] > .row-icon, [data-area="tasks"] > .row-icon, [data-area="food"] > .row-icon, [data-area="meetings"] > .row-icon) { background: none; color: var(--tone-ink); box-shadow: none; }
+  html[data-ff-theme="fridge-door"] :is(.family-mark, .callout-star, .area-tile > svg, .row-icon, [data-area="chores"] > .row-icon, [data-area="training"] > .row-icon, [data-area="health"] > .row-icon, [data-area="calendar"] > .row-icon, [data-area="tasks"] > .row-icon, [data-area="food"] > .row-icon, [data-area="meetings"] > .row-icon, [data-area="notes"] > .row-icon) { background: none; color: var(--tone-ink); box-shadow: none; }
 }
