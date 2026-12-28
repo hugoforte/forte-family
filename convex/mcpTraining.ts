@@ -206,10 +206,12 @@ export const logWorkout = internalMutation({
     // First, so that an Agent that may not log is told that, and nothing of what is there.
     await requireAccess(ctx, agent, "training", member._id === agent.member._id ? "doOwn" : "add");
     const already = await loggedAlready(ctx, agent, fields, member._id);
+    // This call may say other words than the one before: the Agent hears that they are not kept.
+    const same = `a Workout of ${member.name} with this start and these Sets`;
     if (already === "logged") {
-      return { status: "unchanged" as const, note: `A Workout of ${member.name} with this start and these Sets is there already, so nothing was logged. change_workout changes it, with its id from list_workouts.` };
+      return { status: "unchanged" as const, note: `There is ${same} already, so nothing was logged, and nothing of it changed. change_workout changes it, with its id from list_workouts.` };
     }
-    if (already === "waits") return { status: "proposed" as const, note: "This waits for a Parent as a Proposal already, so it was not asked for again; my_proposals shows what they decide." };
+    if (already === "waits") return { status: "proposed" as const, note: `You asked for ${same} before, and that still waits for a Parent as it was. So nothing of this call was asked for; my_proposals shows what they decide.` };
     return toAgent(await applyOrPropose(ctx, agent, "workout.add", { ...fields, memberId: member._id }));
   },
 });

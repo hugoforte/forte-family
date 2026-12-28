@@ -59,7 +59,7 @@ describe("the Training tools", () => {
   });
 
   describe("a Workout that an Agent logs twice", () => {
-    const THERE = { status: "unchanged", note: "A Workout of Sam with this start and these Sets is there already, so nothing was logged. change_workout changes it, with its id from list_workouts." };
+    const THERE = { status: "unchanged", note: "There is a Workout of Sam with this start and these Sets already, so nothing was logged, and nothing of it changed. change_workout changes it, with its id from list_workouts." };
     const log = (t: Awaited<ReturnType<typeof setup>>["t"], who: string, over: object = {}) => t.mutation(internal.mcpTraining.logWorkout, as(who, { ...legDay, ...over }));
     const titles = async (t: Awaited<ReturnType<typeof setup>>["t"]) => (await t.query(internal.mcpTraining.listWorkouts, as(CHILD))).workouts.map(({ title }) => title);
 
@@ -115,7 +115,7 @@ describe("the Training tools", () => {
       const { t, asParent } = await setup("suggest");
       const waiting = async () => (await asParent.query(api.proposals.pending, {})).entries;
       expect((await log(t, CHILD)).status).toBe("proposed");
-      expect(await log(t, CHILD, { title: "Squats" })).toEqual({ status: "proposed", note: "This waits for a Parent as a Proposal already, so it was not asked for again; my_proposals shows what they decide." });
+      expect(await log(t, CHILD, { title: "Squats" })).toEqual({ status: "proposed", note: "You asked for a Workout of Sam with this start and these Sets before, and that still waits for a Parent as it was. So nothing of this call was asked for; my_proposals shows what they decide." });
       expect(await waiting()).toHaveLength(1);
       // Another's Agent asks on its own.
       expect((await log(t, PARENT, { member: "Sam" })).status).toBe("proposed");
