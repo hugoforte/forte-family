@@ -37,6 +37,7 @@ import type * as imports from "../imports.js";
 import type * as lib_access from "../lib/access.js";
 import type * as lib_accessRules from "../lib/accessRules.js";
 import type * as lib_activity from "../lib/activity.js";
+import type * as lib_agentTalk from "../lib/agentTalk.js";
 import type * as lib_agentToken from "../lib/agentToken.js";
 import type * as lib_agentUse from "../lib/agentUse.js";
 import type * as lib_aiWorkRules from "../lib/aiWorkRules.js";
@@ -153,6 +154,7 @@ import type * as taskReminders from "../taskReminders.js";
 import type * as tasks from "../tasks.js";
 import type * as worker from "../worker.js";
 import type * as workouts from "../workouts.js";
+import type * as yourAgent from "../yourAgent.js";
 
 import type {
   ApiFromModules,
@@ -190,6 +192,7 @@ declare const fullApi: ApiFromModules<{
   "lib/access": typeof lib_access;
   "lib/accessRules": typeof lib_accessRules;
   "lib/activity": typeof lib_activity;
+  "lib/agentTalk": typeof lib_agentTalk;
   "lib/agentToken": typeof lib_agentToken;
   "lib/agentUse": typeof lib_agentUse;
   "lib/aiWorkRules": typeof lib_aiWorkRules;
@@ -306,6 +309,7 @@ declare const fullApi: ApiFromModules<{
   tasks: typeof tasks;
   worker: typeof worker;
   workouts: typeof workouts;
+  yourAgent: typeof yourAgent;
 }>;
 
 /**
