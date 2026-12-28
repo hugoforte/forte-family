@@ -40,13 +40,23 @@ describe("the way to the Family Meeting", () => {
   // file here is looked at.
   it("is asked for by these files only", () => {
     expect(importers("meetings")).toEqual(["lib/familyMeeting.ts", "lib/meetingReminders.ts", "lib/proposals.ts", "meetings.ts", "members.ts", "seed.ts"]);
-    expect(importers("familyMeeting")).toEqual(["familyMeeting.ts", "lib/meetingReminders.ts", "members.ts", "seed.ts", "seedData.ts"]);
-    expect(importers("meetingUnderWay")).toEqual(["lib/familyMeeting.ts", "lib/meetingReminders.ts", "lib/meetings.ts"]);
-    expect(files(/\b(api|internal)\s*\.\s*(meetings|familyMeeting)\b/)).toEqual([]);
+    expect(importers("familyMeeting")).toEqual(["familyMeeting.ts", "lib/meetingReminders.ts", "members.ts", "parentsMeeting.ts", "seed.ts", "seedData.ts"]);
+    expect(importers("meetingUnderWay")).toEqual(["lib/familyMeeting.ts", "lib/meetingReminders.ts", "lib/meetingTasks.ts", "lib/meetings.ts", "parentsMeeting.ts", "seed.ts"]);
+    expect(files(/\b(api|internal)\s*\.\s*(meetings|familyMeeting|parentsMeeting)\b/)).toEqual([]);
+  });
+
+  // Whoever names no kind gets the Family Meeting, so these are all that can show another one.
+  it("names the Parents' Meeting in these files only, and each of its functions does", () => {
+    expect(files(/\bPARENTS_KIND\b/)).toEqual(["lib/familyMeeting.ts", "lib/meetingUnderWay.ts", "parentsMeeting.ts", "seed.ts"]);
+    const own = sources["parentsMeeting.ts"].split(/^export const /m).slice(1);
+    expect(own).toHaveLength(19);
+    for (const one of own) expect(one).toMatch(/await getCaller\(ctx\), (args, )?PARENTS_KIND\),$/m);
+    // The kind comes from these files, and from no phone.
+    expect(sources["parentsMeeting.ts"] + sources["familyMeeting.ts"]).not.toMatch(/\bkind\b\s*[:=]/);
   });
 
   it("writes nothing into a log, and no word of what was said into a refusal", () => {
-    for (const path of ["meetings.ts", "lib/meetings.ts", "lib/meetingRules.ts", "familyMeeting.ts", "lib/familyMeeting.ts", "lib/familyMeetingRules.ts", "lib/meetingUnderWay.ts", "lib/meetingTasks.ts"]) {
+    for (const path of ["meetings.ts", "lib/meetings.ts", "lib/meetingRules.ts", "familyMeeting.ts", "parentsMeeting.ts", "lib/familyMeeting.ts", "lib/familyMeetingRules.ts", "lib/meetingUnderWay.ts", "lib/meetingTasks.ts"]) {
       expect([path, /\bconsole\b/.test(sources[path])]).toEqual([path, false]);
       // Each is a text, or the name of one in these files, with nothing in it but a limit.
       const texts = `${sources["lib/meetings.ts"]}\n${sources[path]}`;

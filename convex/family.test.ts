@@ -309,10 +309,11 @@ describe("seed.preview", () => {
     const kept = async () =>
       await t.run(async (ctx) => {
         const [meetings, items, lines] = [await ctx.db.query("meetings").collect(), await ctx.db.query("meetingItems").collect(), await ctx.db.query("meetingLines").collect()];
-        return [meetings.map(({ endedAt }) => endedAt !== undefined), items.map(({ isWordless }) => isWordless === true), lines.map(({ kind }) => kind)];
+        return [meetings.map(({ kind, endedAt }) => [kind, endedAt !== undefined]), items.map(({ isWordless }) => isWordless === true), lines.map(({ kind }) => kind)];
       });
     await t.mutation(internal.seed.preview, {});
-    const once = [[true], [false, true, false], ["minute", "decision", "decision", "minute"]];
+    const past = [["family", true], ["parents", true]];
+    const once = [past, [false, true, false, false], ["minute", "decision", "decision", "minute", "minute", "decision", "minute"]];
     expect(await kept()).toEqual(once);
     await t.mutation(internal.seed.preview, {});
     expect(await kept()).toEqual(once);
@@ -322,7 +323,7 @@ describe("seed.preview", () => {
       await ctx.db.insert("meetings", { kind: "family", startedAt: Date.now(), lastChangeAt: Date.now(), current: "=end", step: 1 });
     });
     await t.mutation(internal.seed.preview, {});
-    expect(await kept()).toEqual([[false, true], ...once.slice(1)]);
+    expect(await kept()).toEqual([[["family", false], ...past], ...once.slice(1)]);
   });
 
   it("leaves a started Family alone", async () => {

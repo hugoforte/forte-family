@@ -36,6 +36,7 @@ import {
   type Deed,
   type MeetingDays,
   type MeetingTime,
+  type ShownTo,
   type Viewer,
 } from "./meetingRules";
 import { isFamilyAtTheTable } from "./meetingUnderWay";
@@ -128,15 +129,15 @@ const ofMember = async (ctx: QueryCtx, memberId: Id<"members">, status: string):
     .withIndex("by_addedBy_status", (q) => q.eq("addedBy", memberId).eq("status", status))
     .take(MAX_OPEN_OF_ONE * 4);
 
+const allOfParents = async (ctx: QueryCtx): Promise<Row[]> =>
+  await ctx.db
+    .query("agendaItems")
+    .withIndex("by_shownTo_status", (q) => q.eq("shownTo", "parents"))
+    .take(MAX_MEMBERS * MAX_OPEN_OF_ONE);
+
 // What is for the Parents first: all of it for a Parent, and for a Child what they brought.
 async function ofParents(ctx: QueryCtx, viewer: Viewer & { memberId: Id<"members"> }): Promise<Row[]> {
-  const rows =
-    viewer.role === "parent"
-      ? await ctx.db
-          .query("agendaItems")
-          .withIndex("by_shownTo_status", (q) => q.eq("shownTo", "parents"))
-          .take(MAX_MEMBERS * MAX_OPEN_OF_ONE)
-      : [...(await ofMember(ctx, viewer.memberId, "open")), ...(await ofMember(ctx, viewer.memberId, "apart"))];
+  const rows = viewer.role === "parent" ? await allOfParents(ctx) : [...(await ofMember(ctx, viewer.memberId, "open")), ...(await ofMember(ctx, viewer.memberId, "apart"))];
   return rows.filter((row) => !isForEveryone(row));
 }
 
@@ -458,9 +459,42 @@ export async function takeFromAgenda(ctx: MutationCtx, key: string): Promise<Row
   return row;
 }
 
-// It goes back as it was, also to whoever brought it.
-export async function putOnAgenda(ctx: MutationCtx, { key, text, addedBy, version }: Pick<Row, "key" | "text" | "addedBy" | "version">): Promise<void> {
-  await ctx.db.insert("agendaItems", { key, text, addedBy, version, shownTo: "everyone", status: "open" });
+// It goes back as it was, also to whoever brought it, and to those who saw it before.
+export async function putOnAgenda(ctx: MutationCtx, { key, text, addedBy, version }: Pick<Row, "key" | "text" | "addedBy" | "version">, shownTo: ShownTo): Promise<void> {
+  await ctx.db.insert("agendaItems", { key, text, addedBy, version, shownTo, status: "open" });
+}
+
+// --- For the Parents' Meeting, whose door has let a Parent in (familyMeeting.ts). --------
+
+// What that Meeting says of one for the Parents first: its words, and who wrote it as the
+// agenda says it to a Parent. Nothing says who wrote one that was taken out of the Family
+// Meeting.
+export type OfParents = { key: string; text: string; from?: string };
+const ofParentsFrom = async (ctx: QueryCtx, { key, text, status, addedBy }: Row): Promise<OfParents> => {
+  const author = status === "open" && addedBy ? await ctx.db.get("members", addedBy) : null;
+  return { key, text, ...(author?.role === "child" && { from: author.name }) };
+};
+export const openForParents = async (ctx: QueryCtx): Promise<OfParents[]> => await Promise.all((await allOfParents(ctx)).map(async (row) => await ofParentsFrom(ctx, row)));
+
+// How one that stayed on the agenda stands there now. Whoever wrote it may have changed it,
+// given it to everyone or taken it off since.
+export async function wordsForParents(ctx: QueryCtx, key: string): Promise<OfParents | null> {
+  const row = await rowOf(ctx, key);
+  return row && (await ofParentsFrom(ctx, row));
+}
+
+// One that a Parent wrote for the Parents goes into their Meeting. One of a Child stays
+// where it is, and so does one that was taken out of the Family Meeting: were it gone or
+// changed, whoever wrote it would see that the Parents talked about it. The Meeting gets no
+// words of such a one, only its key.
+export async function takeForParents(ctx: MutationCtx, key: string): Promise<Pick<Row, "text" | "addedBy" | "version">> {
+  const row = (await allOfParents(ctx)).find((one) => one.key === key);
+  if (!row) throw new ConvexError(NO_SUCH_AGENDA_ITEM);
+  const { text, addedBy, version, status } = row;
+  const isOfParent = !addedBy || (await ctx.db.get("members", addedBy))?.role === "parent";
+  if (status !== "open" || !isOfParent) return { text: "", addedBy: undefined, version };
+  await ctx.db.delete("agendaItems", row._id);
+  return { text, addedBy, version };
 }
 
 // What waits for a Parent about this one holds words of it, and can no longer be done.

@@ -4,12 +4,14 @@
 //
 // A Meeting shows what every Member may see (ADR-0021), so a Task counts here only while
 // everyone sees it. One that is Private now is as one that is gone: no answer, no refusal
-// and no limit in words tells of it.
+// and no limit in words tells of it. In the Parents' Meeting (ADR-0023) a Task counts while
+// every Parent sees it.
 import { ConvexError } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { MAX_ACTION_ITEMS } from "./familyMeetingRules";
-import { taskForEveryone, type TaskForEveryone } from "./taskAccess";
+import { isOfParents } from "./meetingUnderWay";
+import { taskForEveryone, taskForParents, type TaskForEveryone } from "./taskAccess";
 
 type Row = Doc<"meetingTasks">;
 type Came = Pick<Row, "line" | "place"> & { task: TaskForEveryone | null };
@@ -23,10 +25,10 @@ const rowsOf = async (ctx: QueryCtx, meetingId: Id<"meetings">): Promise<Row[]> 
 const byAge = (a: Row, b: Row) => a._creationTime - b._creationTime;
 
 // What came of a line: the Task, or nothing yet while a Parent is asked. Undefined when
-// that is no more, or not for everyone.
-async function cameOf(ctx: QueryCtx, { line, place, taskId, proposalId }: Row): Promise<Came | undefined> {
+// that is no more, or not for all who see the Meeting.
+async function cameOf(ctx: QueryCtx, { meetingId, line, place, taskId, proposalId }: Row): Promise<Came | undefined> {
   if (taskId) {
-    const task = await taskForEveryone(ctx, taskId);
+    const task = (await isOfParents(ctx, meetingId)) ? await taskForParents(ctx, taskId) : await taskForEveryone(ctx, taskId);
     return task ? { line, place, task } : undefined;
   }
   const isAsked = proposalId !== undefined && (await ctx.db.get("proposals", proposalId))?.status === "pending";
@@ -142,6 +144,17 @@ export async function forgetCame(ctx: MutationCtx, came: readonly CameAt[]): Pro
 
 export async function isTaskOf(ctx: QueryCtx, meetingId: Id<"meetings">, taskId: string): Promise<boolean> {
   return (await rowsOf(ctx, meetingId)).some((row) => row.taskId === taskId);
+}
+
+export const CAME_OF_PARENTS = "This came of a Parents' Meeting. Load the page again, then say once more who sees it";
+// Before a Child sees one of these Tasks: whoever shows it said that they know where it came
+// from, because its words were written for the Parents.
+export async function requireTold(ctx: MutationCtx, taskIds: readonly Id<"tasks">[], isTold: boolean): Promise<void> {
+  if (isTold) return;
+  for (const taskId of taskIds) {
+    const row = await rowOfTask(ctx, taskId);
+    if (row && (await isOfParents(ctx, row.meetingId))) throw new ConvexError(CAME_OF_PARENTS);
+  }
 }
 
 // The Meeting is deleted. The Tasks stay.

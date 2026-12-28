@@ -19,7 +19,7 @@ import { levelFor, requireAccess, requireParent, type Caller } from "./access";
 import { recordChangeIn, rewordSummary } from "./activity";
 import { addChore, parseFields } from "./chores";
 import { asObject, optionalId, parseId, parseVersion } from "./parse";
-import { forgetTask, isWanted, noteAsk, noteSaid, noteTaskOfAsk, noteWantedOf, type CameAt, type Made } from "./meetingTasks";
+import { forgetTask, isWanted, noteAsk, noteSaid, noteTaskOfAsk, noteWantedOf, requireTold, type CameAt, type Made } from "./meetingTasks";
 import { applyOrPropose, markDecided, type ProposalKind } from "./proposals";
 import { detailsOf, NO_SUCH_TASK, openProject, openTask, openWhereItGoes, readNext, repeatAfter, repeatOf, requireParentViewer, requireViewer, roleOf, SHOWN_TO_OTHERS, standingIn, untouchedOf, whyNotAChore } from "./taskAccess";
 import { forgetMade, isChoreNow, noteMade } from "./taskChores";
@@ -57,8 +57,9 @@ import {
 // to more people than they were told.
 export type AddTask = TaskFields & { shownTo: TaskShownTo; projectId?: string; sectionId?: string; repeats?: TaskRepeats };
 // Without a projectId the Task stays where it is; null takes it out of its
-// Project. Without repeats it repeats as it did, or not; null ends that.
-export type ChangeTask = TaskFields & { taskId: string; version: number; shownTo?: TaskShownTo; projectId?: string | null; sectionId?: string; repeats?: TaskRepeats | null };
+// Project. Without repeats it repeats as it did, or not; null ends that. With isTold the
+// caller knows that it came of a Parents' Meeting (requireToldOf below).
+export type ChangeTask = TaskFields & { taskId: string; version: number; shownTo?: TaskShownTo; projectId?: string | null; sectionId?: string; repeats?: TaskRepeats | null; isTold?: boolean };
 // With a subtaskId, the tick of that one. dueDay is the day on which the caller
 // saw the Task due: once somebody skipped one that repeats, it is the next one.
 // doneAt names the tick to take back, and no other one is taken back then.
@@ -545,6 +546,14 @@ export async function takeBackAdded(ctx: MutationCtx, caller: Caller, taskId: st
   if (status === "proposed") throw new ConvexError(ASK_FIRST);
 }
 
+// These Tasks become ones that everyone sees, and were not. One that came of a Parents'
+// Meeting has words that were written for the Parents, and so has the next one of it when it
+// repeats: whoever shows it is told so first (meetingTasks.ts).
+export async function requireToldOf(ctx: MutationCtx, tasks: readonly Pick<Doc<"tasks">, "_id">[], was: ShownTask, shown: ShownTask, isTold = false): Promise<void> {
+  if (was.shownTo === "everyone" || shown.shownTo !== "everyone") return;
+  for (const { _id } of tasks) await requireTold(ctx, [_id, ...((await repeatOf(ctx, _id))?.done ?? []).map(({ taskId }) => taskId)], isTold);
+}
+
 const CHANGED = "This Task changed since; look at it again";
 const NOT_YOURS_TO_SHOW = "Only the Owner says who sees this Task";
 
@@ -605,7 +614,7 @@ const change: ProposalKind<ChangeTask> = {
     const shownTo = o.shownTo === undefined || o.shownTo === null ? undefined : parseShownTo(o.shownTo);
     const place = o.projectId === null ? { projectId: null } : parsePlace(o);
     const repeats = o.repeats === undefined ? {} : { repeats: o.repeats === null ? null : parseRepeats(o.repeats) };
-    return { ...parseTask(o), taskId: parseId(o.taskId, "taskId"), version: parseVersion(o.version), ...(shownTo && { shownTo }), ...place, ...repeats };
+    return { ...parseTask(o), taskId: parseId(o.taskId, "taskId"), version: parseVersion(o.version), ...(shownTo && { shownTo }), ...place, ...repeats, ...(o.isTold === true && { isTold: true }) };
   },
   check: async (ctx, args, caller) => void (await openToChange(ctx, args, caller)),
   // It says each thing that changes, because the Parent reads nothing else.
@@ -630,6 +639,7 @@ const change: ProposalKind<ChangeTask> = {
     const caller = memberOf(proposer);
     const { task, shown: was, place, assignee, repeats } = await openToChange(ctx, args, caller);
     const { project, sectionId, shown } = place;
+    await requireToldOf(ctx, [task], was, shown, args.isTold);
     const due = dueFields(args);
     await ctx.db.patch("tasks", task._id, {
       title: args.title,

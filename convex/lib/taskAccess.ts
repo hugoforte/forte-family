@@ -130,8 +130,14 @@ const ANYBODY: Viewer = { kind: "member", memberId: "anybody", role: "child", le
 // of them the same (ADR-0021), and null for any other one. Whether the caller has Tasks at
 // all is asked there (mayAddTasks). Without the name of who added it.
 export type TaskForEveryone = Pick<Doc<"tasks">, "_id" | "title" | "assigneeId" | "dueDay" | "dueMinutes" | "timeZone"> & { who?: string; stands: "open" | "done" | "chore" };
-export async function taskForEveryone(ctx: QueryCtx, id: Doc<"tasks">["_id"]): Promise<TaskForEveryone | null> {
-  const found = await findTask(ctx, ANYBODY, id);
+export const taskForEveryone = async (ctx: QueryCtx, id: Doc<"tasks">["_id"]): Promise<TaskForEveryone | null> => await taskFor(ctx, ANYBODY, id);
+
+// The same for the Parents' Meeting: one that every Parent sees.
+const ANY_PARENT: Viewer = { ...ANYBODY, role: "parent" };
+export const taskForParents = async (ctx: QueryCtx, id: Doc<"tasks">["_id"]): Promise<TaskForEveryone | null> => await taskFor(ctx, ANY_PARENT, id);
+
+async function taskFor(ctx: QueryCtx, viewer: Viewer, id: Doc<"tasks">["_id"]): Promise<TaskForEveryone | null> {
+  const found = await findTask(ctx, viewer, id);
   if (!found) return null;
   const { _id, title, assigneeId, dueDay, dueMinutes, timeZone, status } = found.task;
   const who = assigneeId && (await ctx.db.get("members", assigneeId))?.name;
