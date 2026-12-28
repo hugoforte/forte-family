@@ -1,13 +1,14 @@
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { formatMoney, toMajorUnits, toMinorUnits, type Money } from "../../convex/lib/money";
-import { LoadedCurrent, PageMessage, SaveProblem, useEditing, type Editing, type Message, type Notify } from "../design/changedSince";
-import { ChoresNav, Group, pointsText, YourPoints } from "../design/choresUi";
+import { LoadedCurrent, SaveProblem, useEditing, type Editing, type Message, type Notify } from "../design/changedSince";
+import { ChoresNav, Group, pointsText, saidOf, YourPoints } from "../design/choresUi";
 import { Empty } from "../design/Empty";
 import { ShowErrorMessage } from "../design/notices";
+import { useOutcome } from "../design/outcome";
 import { userMessage } from "../lib/errors";
 import { formatWhen } from "../lib/time";
 
@@ -16,8 +17,6 @@ type Reward = List["rewards"][number];
 type Purchase = List["waiting"][number];
 type Outcome = { status: "applied" } | { status: "proposed" };
 type Kid = { _id: Id<"members">; name: string };
-
-const PROPOSED = "Sent to a Parent as a Proposal.";
 
 // A Child spends Points on Rewards; a Parent gives what was bought, or
 // refunds it. A Reward with money is an Allowance.
@@ -48,33 +47,7 @@ function RewardsContent({ viewer }: { viewer: Doc<"members"> }) {
     refund: useMutation(api.rewards.refund),
   };
   const isParent = viewer.role === "parent";
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<Message | null>(null);
-
-  async function run(action: () => Promise<unknown>, done?: string) {
-    setError(null);
-    setMessage(null);
-    setBusy(true);
-    try {
-      const result = await action();
-      if (result && typeof result === "object" && "status" in result && result.status === "proposed") {
-        setMessage(PROPOSED);
-      } else if (done) {
-        setMessage(done);
-      }
-    } catch (err) {
-      setError(userMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  // An older error must not hide what came of a form that has closed.
-  const notify: Notify = (message) => {
-    setError(null);
-    setMessage(message);
-  };
+  const { outcome, isBusy, say, run } = useOutcome();
 
   if (!list || !chores || !members) return null;
   const kids = members.filter((k) => k.role === "child");
@@ -88,27 +61,25 @@ function RewardsContent({ viewer }: { viewer: Doc<"members"> }) {
   return (
     <>
       {mine && <YourPoints points={balance} />}
-      {error && <p role="alert" className="form-msg alert-msg">{error}</p>}
-      {!error && <PageMessage message={message} />}
 
       <div className="columns">
         <div className="col">
-          <Group title="Waiting for a Parent" empty={isParent ? "Nothing to give." : "Nothing is waiting."} items={list.waiting}>
-            {(p) => (
+          <Group title="Waiting for a Parent" empty={isParent ? "Nothing to give." : "Nothing is waiting."} items={list.waiting} outcome={outcome}>
+            {(p, place) => (
               <>
                 <PurchaseText p={p} />
                 {isParent && (
                   <div className="btn-row">
-                    <button type="button" disabled={busy} className="btn btn-primary" onClick={() => void run(() => m.give({ purchaseId: p._id }), `${p.title} was given.`)}>
+                    <button type="button" aria-disabled={isBusy} className="btn btn-primary" onClick={() => void run(place, () => m.give({ purchaseId: p._id }).then(() => `${p.title} was given.`))}>
                       Give
                     </button>
                     <button
                       type="button"
-                      disabled={busy}
+                      aria-disabled={isBusy}
                       className="btn btn-secondary"
                       onClick={() => {
-                        if (window.confirm(`Give ${p.memberName ?? "the Child"} back ${pointsText(p.points)} instead of ${p.title}?`)) {
-                          void run(() => m.refund({ purchaseId: p._id }), `${pointsText(p.points)} went back to ${p.memberName ?? "the Child"}.`);
+                        if (!isBusy && window.confirm(`Give ${p.memberName ?? "the Child"} back ${pointsText(p.points)} instead of ${p.title}?`)) {
+                          void run(place, () => m.refund({ purchaseId: p._id }).then(() => `${pointsText(p.points)} went back to ${p.memberName ?? "the Child"}.`));
                         }
                       }}
                     >
@@ -120,9 +91,9 @@ function RewardsContent({ viewer }: { viewer: Doc<"members"> }) {
             )}
           </Group>
 
-          <Group title="Rewards" empty="No Rewards yet." items={list.rewards}>
-            {(r) => (
-              <RewardItem r={r} canBuy={!isParent && mine !== undefined} balance={balance} busy={busy} run={run} notify={notify} currency={currency} />
+          <Group title="Rewards" empty="No Rewards yet." items={list.rewards} outcome={outcome}>
+            {(r, place) => (
+              <RewardItem r={r} canBuy={!isParent && mine !== undefined} balance={balance} isBusy={isBusy} run={(press) => void run(place, press)} notify={(message) => say(place, message)} currency={currency} />
             )}
           </Group>
         </div>
@@ -178,7 +149,7 @@ function RewardItem({
   r,
   canBuy,
   balance,
-  busy,
+  isBusy,
   run,
   notify,
   currency,
@@ -186,8 +157,8 @@ function RewardItem({
   r: Reward;
   canBuy: boolean;
   balance: number;
-  busy: boolean;
-  run: (action: () => Promise<unknown>, done?: string) => Promise<void>;
+  isBusy: boolean;
+  run: (press: () => Promise<Message>) => void;
   notify: Notify;
   currency: string;
 }) {
@@ -197,6 +168,7 @@ function RewardItem({
     remove: useMutation(api.rewards.remove),
   };
   const { editing, edit, stop } = useEditing("Reward", r, notify);
+  const toGo = useId();
 
   if (editing) {
     const { opened } = editing;
@@ -213,7 +185,7 @@ function RewardItem({
           // open is refused rather than overwritten.
           const result = await m.edit({ ...values, rewardId: opened._id, version: opened.version });
           // The form closes, so the page says what came of it.
-          notify(result.status === "proposed" ? PROPOSED : result.status === "unchanged" ? "Nothing changed." : `${values.title.trim()} was saved.`);
+          notify(saidOf(result, result.status === "unchanged" ? "Nothing changed." : `${values.title.trim()} was saved.`));
           stop();
           return result.status === "proposed" ? result : { status: "applied" };
         }}
@@ -224,31 +196,32 @@ function RewardItem({
   return (
     <>
       <RewardSummary r={r} />
-      {canBuy && short > 0 && <p className="meta">{pointsText(short)} to go.</p>}
+      {canBuy && short > 0 && <p id={toGo} className="meta">{pointsText(short)} to go.</p>}
       <div className="btn-row">
         {canBuy && (
           <button
             type="button"
-            disabled={busy || short > 0}
+            aria-disabled={isBusy || short > 0}
+            aria-describedby={short > 0 ? toGo : undefined}
             className="btn btn-primary"
             onClick={() => {
-              if (window.confirm(`Buy ${r.title} for ${pointsText(r.points)}?`)) {
-                void run(() => m.buy({ rewardId: r._id, version: r.version }), `You bought ${r.title}. A Parent gives it to you.`);
+              if (!isBusy && short <= 0 && window.confirm(`Buy ${r.title} for ${pointsText(r.points)}?`)) {
+                run(async () => saidOf(await m.buy({ rewardId: r._id, version: r.version }), `You bought ${r.title}. A Parent gives it to you.`));
               }
             }}
           >
             Buy
           </button>
         )}
-        <button type="button" disabled={busy} className="btn btn-secondary" onClick={edit}>
+        <button type="button" aria-disabled={isBusy} className="btn btn-secondary" onClick={() => !isBusy && edit()}>
           Edit
         </button>
         <button
           type="button"
-          disabled={busy}
+          aria-disabled={isBusy}
           className="btn btn-secondary"
           onClick={() => {
-            if (window.confirm(`Delete the Reward ${r.title}?`)) void run(() => m.remove({ rewardId: r._id, version: r.version }));
+            if (!isBusy && window.confirm(`Delete the Reward ${r.title}?`)) run(async () => saidOf(await m.remove({ rewardId: r._id, version: r.version }), `${r.title} was deleted.`));
           }}
         >
           Delete
@@ -336,7 +309,7 @@ function RewardForm({
     setPending(true);
     try {
       const result = await onSubmit({ title, points: Number(points), allowance });
-      setDone(result.status === "proposed" ? PROPOSED : `${title.trim()} was saved.`);
+      setDone(saidOf(result, `${title.trim()} was saved.`));
       if (resetOnSuccess) {
         setTitle("");
         setPoints("10");

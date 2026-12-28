@@ -448,6 +448,8 @@ async function rowOf(ctx: QueryCtx, viewer: Viewer, members: Doc<"members">[], t
     subtasksTotal: task.subtasksTotal,
     subtasksDone: task.subtasksDone,
     isDone: task.status === "done",
+    // A done one that became a Chore, which is still to be done or confirmed.
+    isChore: await isChoreNow(ctx, task),
     doneAt: task.doneAt,
     doneBy: named(members, task.doneById)?.name,
     tick: decideTask(viewer, { ask: "tick", ...task }),
@@ -494,8 +496,6 @@ export async function readTask(ctx: QueryCtx, asking: Caller, taskId: string) {
     // For a Parent, about an open one that a Child has: whether it can become a
     // Chore, and why not.
     chore: viewer.role === "parent" && !row.isDone && assignee?.role === "child" ? { whyNot: (await whyNotAChore(ctx, task, assignee, project))?.data } : undefined,
-    // A done one that became a Chore, which is still to be done or confirmed.
-    isChore: await isChoreNow(ctx, task),
     // All of it, because a finished one is not among those to choose from.
     project: project && projectOf(members, project),
     // Of a done one that repeats.

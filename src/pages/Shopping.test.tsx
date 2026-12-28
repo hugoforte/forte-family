@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIRST_ORDER } from "../../convex/lib/aisles";
 import App from "../App";
 import { leftBehind } from "../test/leftBehind";
-import { edited, elsewhere, holdLine, item, listNow, refresh, shop, startShop } from "../test/shoppingBackend";
-import { dana, theo } from "../test/taskBackend";
+import { doneBy, edited, elsewhere, holdLine, item, listNow, refresh, shop, startShop } from "../test/shoppingBackend";
+import { dana, kim, theo } from "../test/taskBackend";
 import { SETTLES_MS } from "./hasMoved";
 import { LATE_MS } from "./shoppingChanges";
 import { UNDO_MS } from "./taskTicks";
@@ -327,6 +327,17 @@ describe("a tick", () => {
     await connect();
     expect(alerts()[0]).toMatch(/^“Milk” is still to buy: somebody changed it/);
     expect(shop.items.find((one) => one._id === "milk")).toMatchObject({ status: "open" });
+  });
+
+  it("that comes late counts all the same when somebody only asked for the thing again", async () => {
+    show();
+    const connect = holdLine(true);
+    await tick("Milk");
+    act(() => doneBy(kim, "add", { name: "milk" }));
+    await connect();
+    expect(alerts()).toEqual([]);
+    expect(has(/^Undo/)).toBe(true);
+    expect(shop.items.find((one) => one._id === "milk")).toMatchObject({ status: "got", gotBy: "dana" });
   });
 
   it("of what somebody took off the list says so", async () => {
@@ -879,6 +890,41 @@ describe("what is bought often", () => {
     expect(alerts()).toEqual(["“Eggs” is still offered. Something went wrong. Try again."]);
   });
 
+  it("has no way back in its place where somebody else left it out before, but under what is left out", async () => {
+    show();
+    await later(0);
+    await press("Buy again");
+    act(() => doneBy(kim, "leaveOut", { itemId: "eggs", isLeftOut: true }));
+    const answer = holdLine();
+    button("Leave out Eggs").focus();
+    await press("Leave out Eggs");
+    // Whose it was is not known yet, so nothing is undone.
+    expect(button("Offer Eggs again")).toHaveAttribute("aria-disabled", "true");
+    await press("Offer Eggs again");
+    await answer();
+    expect(often()[0]).toBe("Eggs | Not offered any more | Left out | Add");
+    expect(button("Left out: Eggs")).toHaveFocus();
+    await press("Left out: Eggs");
+    expect(calls("leaveOut")).toEqual([{ itemId: "eggs", isLeftOut: true }]);
+    await press("Buy again");
+    await press("Buy again");
+    await press("Show what is left out");
+    await press("Offer Eggs again");
+    expect(shop.items.find(({ _id }) => _id === "eggs")).not.toHaveProperty("isLeftOut", true);
+  });
+
+  it("is offered again also when somebody else was quicker to want that", async () => {
+    show();
+    await later(0);
+    await press("Buy again");
+    await press("Leave out Eggs");
+    act(() => doneBy(kim, "leaveOut", { itemId: "eggs", isLeftOut: false }));
+    await press("Offer Eggs again");
+    expect(often()[0]).toBe("Eggs | 12 | Leave out | Add");
+    await press("Leave out Eggs");
+    expect(calls("leaveOut").at(-1)).toEqual({ itemId: "eggs", isLeftOut: true });
+  });
+
   it("lets a Child leave out what they put on the list last, and is asked for at Suggest", async () => {
     show("/food/shopping", theo);
     await later(0);
@@ -934,7 +980,7 @@ describe("what an Agent put there in one go", () => {
     show();
     expect(screen.getByText(PUT)).toBeVisible();
     await press("Take these 43 off");
-    expect(confirm).toHaveBeenCalledWith(`Take 43 Items of ${AGENT} off the Shopping List, for everyone? Also those that somebody changed since, or that Meals on the plan need.`);
+    expect(confirm).toHaveBeenCalledWith(`Take 43 Items of ${AGENT} off the Shopping List, for everyone? Also those that somebody changed or asked for since, or that Meals on the plan need.`);
     expect(calls("takeBack")).toEqual([]);
     const go = holdLine();
     await press("Take these 43 off");
@@ -943,7 +989,7 @@ describe("what an Agent put there in one go", () => {
     elsewhere((items) => items.map((one) => (one._id === "agent-7" ? { ...one, amount: "2", version: 9 } : one)));
     await go();
     expect(calls("takeBack")).toHaveLength(1);
-    expect(statuses()).toContain(`42 Items of ${AGENT} left the list. Somebody got, changed or took off the other 1 since.`);
+    expect(statuses()).toContain(`42 Items of ${AGENT} left the list. Somebody got, changed or took off the other 1 since, or asked for it too.`);
     expect(rows()).toHaveLength(5);
     expect(screen.queryByText(/on the list, /)).toBeNull();
   });
@@ -1063,7 +1109,7 @@ describe("changing an Item", () => {
     await press("Change Bread");
     const answer = holdLine();
     await press("Take it off the list");
-    expect(calls("takeOff")).toEqual([{ itemId: "bread", version: 1 }]);
+    expect(calls("takeOff")).toEqual([{ itemId: "bread", version: 1, listedAt: expect.any(Number) }]);
     // The list can have it before the answer is here: that is no news from somebody else.
     const { items } = shop;
     elsewhere((all) => all.filter((one) => one._id !== "bread"));
@@ -1072,6 +1118,19 @@ describe("changing an Item", () => {
     await answer();
     expect(rows()).toHaveLength(3);
     expect(statuses()).toContain("“Bread” is off the list.");
+  });
+
+  it("leaves it there when somebody asked for it while the form was open, until it is opened again", async () => {
+    show();
+    await press("Change Bread");
+    act(() => doneBy(kim, "add", { name: "bread" }));
+    await press("Take it off the list");
+    expect(alerts()).toEqual(["Somebody asked for this Item since, so it stays on the list. Look at it again"]);
+    await press("Cancel");
+    expect(rows()).toHaveLength(4);
+    await press("Change Bread");
+    await press("Take it off the list");
+    expect(rows()).toHaveLength(3);
   });
 
   it("holds what is typed when somebody changes the Item meanwhile, and starts again from that when asked", async () => {

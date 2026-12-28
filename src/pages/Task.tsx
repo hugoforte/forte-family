@@ -4,13 +4,14 @@ import { useMutation, useQueries, type RequestForQueries } from "convex/react";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
-import { PageMessage, useEditing, type Message } from "../design/changedSince";
+import { PageMessage, type Message } from "../design/changedSince";
 import { NoConnection } from "../design/healthUi";
 import { useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { doneText, dueInSentence, nextDue } from "../lib/tasks";
 import { deviceTimeZone } from "../lib/time";
 import { MakeChore } from "./MakeChore";
+import { useOpenChore } from "./openChore";
 import { OtherForm, useFormOnPage } from "./openForm";
 import { useOpenTask, type Task } from "./openTask";
 import { TaskFacts } from "./TaskFacts";
@@ -47,6 +48,16 @@ function Content({ id, viewer }: { id: string; viewer: Doc<"members"> }) {
   const [message, setMessage] = useState<Message | null>(null);
   const [isDeleting, setDeleting] = useState(false);
   const { isHere, isShown, view } = useFormOnPage(open, id);
+  const chore = useOpenChore();
+  const { isHere: isMaking } = useFormOnPage(chore, id);
+
+  // Deleted, or no longer for this Parent to see: no Chore comes of it any more.
+  const isLost = isMaking && !chore.form?.saving && live instanceof ConvexError;
+  useEffect(() => {
+    if (!isLost) return;
+    setMessage({ lost: `The Task ${chore.form?.opened?.title} cannot be opened any more, so it did not become a Chore. What you typed is not saved.` });
+    chore.close();
+  }, [isLost]);
 
   const failed = (err: unknown) => setMessage({ lost: userMessage(err) });
 
@@ -142,15 +153,18 @@ function TaskView({ task, viewer, message, onEdit, onAsk, onDelete, onSkip, onDe
   // One that is a Chore now is not opened again: both would be there to do.
   const mayTick = task.tick === "allow" && !task.isChore;
   const other = form !== null && unsaved ? form.whose : null;
+  const chore = useOpenChore();
+  const isMaking = chore.form?.whose === task._id;
+  const mayMake = task.chore !== undefined && !isDone;
+  const otherChore = mayMake && chore.form !== null && chore.unsaved && !isMaking ? chore.form.whose : null;
   // Of one that repeats: when it is due once it is skipped, for who may ask that,
   // and whether the page asks which ones to delete.
   const skipped = task.repeats && !isDone && task.change !== "refuse" ? nextDue(task.repeats, task, now, "skipped") : undefined;
   const skipsTo = skipped && dueInSentence(skipped, now, deviceTimeZone());
   const [isChoosing, setChoosing] = useState(false);
-  const { editing, edit, stop } = useEditing("Task", task, notify, "cannot be opened any more, or did not load,");
   const deletes = useRef<HTMLButtonElement>(null);
   const makes = useRef<HTMLButtonElement>(null);
-  const isAsked = isChoosing || editing !== null;
+  const isAsked = isChoosing || isMaking;
   const goesBackTo = useRef<typeof deletes | null>(null);
   useEffect(() => {
     // Back to the button that asked, which was gone while the question was there.
@@ -222,7 +236,7 @@ function TaskView({ task, viewer, message, onEdit, onAsk, onDelete, onSkip, onDe
           </div>
         </div>
       )}
-      {other !== null && <OtherForm what="Task" to={`/tasks/task/${other}`} />}
+      {[...new Set([other, otherChore])].map((whose) => whose !== null && <OtherForm key={whose} what="Task" to={`/tasks/task/${whose}`} />)}
       {isChoosing && task.repeats && !isDone ? (
         <WhichToDelete
           asks={task.remove === "propose"}
@@ -237,18 +251,15 @@ function TaskView({ task, viewer, message, onEdit, onAsk, onDelete, onSkip, onDe
             setChoosing(false);
           }}
         />
-      ) : editing ? (
+      ) : isMaking ? (
         <MakeChore
-          key={editing.loads}
-          editing={editing}
+          key={chore.form?.loads}
+          now={task}
           viewer={viewer}
-          onDone={(said) => {
-            stop();
-            notify(said);
-          }}
+          onDone={notify}
           onCancel={() => {
             goesBackTo.current = makes;
-            stop();
+            chore.close();
           }}
         />
       ) : (
@@ -263,13 +274,13 @@ function TaskView({ task, viewer, message, onEdit, onAsk, onDelete, onSkip, onDe
               {task.change === "propose" ? "Ask a Parent to skip it" : "Skip this time"}
             </button>
           )}
-          {task.chore && !isDone && (
+          {mayMake && otherChore === null && (
             <button
               type="button"
               ref={makes}
               onClick={() => {
                 notify(null);
-                edit();
+                chore.open(task._id, task);
               }}
               className="btn btn-secondary btn-lg"
             >

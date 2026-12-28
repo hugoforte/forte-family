@@ -8,7 +8,7 @@ export function AgentsGo({ go, now }: { go: Go<OpenItem>; now: number }) {
   const { key, agent, items, at } = go;
 
   function press() {
-    if (taking !== null || !window.confirm(`Take ${itemsText(items.length)} of ${inText(agent)} off the Shopping List, for everyone? Also those that somebody changed since, or that Meals on the plan need.`)) return;
+    if (taking !== null || !window.confirm(`Take ${itemsText(items.length)} of ${inText(agent)} off the Shopping List, for everyone? Also those that somebody changed or asked for since, or that Meals on the plan need.`)) return;
     takeOff(go, inText(agent));
   }
 

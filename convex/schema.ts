@@ -863,9 +863,11 @@ export default defineSchema({
   // before it opens such a Task again whatever became of its Chore.
   taskChores: defineTable({
     taskId: v.id("tasks"),
-    // Gone, once somebody deleted the Chore.
+    // The one to do now, of a Chore that repeats. Gone, once somebody deleted it.
     choreId: v.id("chores"),
-  }).index("by_task", ["taskId"]),
+  })
+    .index("by_task", ["taskId"])
+    .index("by_chore", ["choreId"]),
 
   // The notes and subtasks of a Task that has any.
   taskDetails: defineTable({
@@ -986,6 +988,7 @@ export default defineSchema({
     amount: v.optional(v.string()),
     // "open", "got" or "away" (Item in shoppingRules.ts).
     status: v.string(),
+    // Also says whether somebody asked for it since (askedAgain in shoppingRules.ts).
     listedAt: v.number(),
     // Absent once that Member was removed, and for the Family Agent.
     addedBy: v.optional(v.id("members")),
@@ -1066,7 +1069,7 @@ export default defineSchema({
     // As of an Item: absent once that Member was removed, and for the Family Agent.
     plannedBy: v.optional(v.id("members")),
     byAgent: v.optional(v.boolean()),
-    // One more each time that it is changed or moved.
+    // One more each time that it is changed or moved, or that somebody else wants it too.
     version: v.number(),
   })
     .index("by_day_slot", ["day", "slot"])

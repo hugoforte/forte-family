@@ -964,6 +964,13 @@ test("a Parent makes a Child's Task a Chore, cannot open the Task until the Chor
   await expect(open).toBeFocused();
   await open.click();
   await form.getByLabel("Points").fill("5");
+  // It waits while its Parent looks something up elsewhere.
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Chores" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Chores" })).toBeVisible();
+  await page.goBack();
+  await expect(form.getByText("You wrote this and did not save it yet.")).toBeVisible();
+  await expect(form.getByLabel("Points")).toHaveValue("5");
+  await expectPhoneLayout(page);
   const send = form.getByRole("button", { name: "Make it a Chore" });
   await expect(send).not.toHaveAttribute("aria-disabled", "true");
   await send.click();
@@ -974,11 +981,13 @@ test("a Parent makes a Child's Task a Chore, cannot open the Task until the Chor
   await expectPhoneLayout(page);
 
   await main.getByRole("link", { name: "Open the Chores" }).click();
-  const chore = page.getByRole("list", { name: "To do" }).getByRole("listitem").filter({ hasText: title });
+  // What came of a press on it stands in the list too, and names it.
+  const chore = page.getByRole("list", { name: "To do" }).getByRole("listitem").filter({ hasText: title, has: page.getByRole("button") });
   await expect(chore).toContainText("5 Points");
   await expect(chore).toContainText("Sam Example");
   page.once("dialog", (dialog) => void dialog.accept());
   await chore.getByRole("button", { name: "Delete" }).click();
+  await expect(status(`${title} was deleted.`)).toBeFocused();
   await expect(chore).toHaveCount(0);
 
   await page.goto(address);

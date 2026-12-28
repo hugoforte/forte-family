@@ -7,6 +7,7 @@ import { api, internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { ACCESS_LEVELS, type AccessLevel } from "./lib/accessRules";
 import { CALL_BYTES, endCall, LOST_BYTES, MAX_BYTES_A_DAY, MAX_CALLS, MAX_CALLS_A_MINUTE, MAX_ITEMS_A_DAY, MAX_MEALS_A_DAY, MAX_RECIPES_A_DAY } from "./lib/agentUse";
+import { MEAL_CHANGED } from "./lib/meals";
 import { MAX_SAID_ITEMS } from "./lib/shoppingRules";
 import { describeActivity } from "../src/lib/activity";
 import { NOT_KNOWN } from "./mcpDoor";
@@ -296,6 +297,20 @@ describe("the Meal Plan to an Agent", () => {
     const { meals } = await f.as.pat.query(api.meals.days, { first: TODAY });
     expect(meals[1]).toMatchObject({ recipeId: f.recipeId, servings: 3, eaters: [{ name: "Sam" }, { name: "Pat" }] });
     expect(await lines(f)).toEqual([expect.stringMatching(/^Pat's Agent planned Tacos/)]);
+  });
+
+  it("wants a Meal too that somebody planned already, so they do not take it back alone, where it may plan itself", async () => {
+    const f = await family();
+    const { meal } = await f.as.alex.mutation(api.meals.plan, { day: TODAY + 2, slot: "dinner", food: { kind: "words", words: "Curry" } });
+    const undo = async () => await f.as.alex.mutation(api.meals.takeOff, meal!);
+    await setAgent(f, "suggest");
+    const before = await everything(f);
+    expect(await use(f, PARENT, "plan_meal", { date: WED, food: "curry" })).toMatchObject({ status: "unchanged" });
+    expect(await everything(f)).toBe(before);
+    await setAgent(f, "act");
+    expect(await use(f, PARENT, "plan_meal", { date: WED, food: "curry" })).toMatchObject({ status: "unchanged" });
+    expect(await refusal(undo())).toBe(MEAL_CHANGED);
+    expect(await plan(f)).toContain("2 dinner Curry, Alex");
   });
 
   it("knows leftovers and eating out, takes other words as they are, and none of them for a Recipe", async () => {
@@ -681,6 +696,7 @@ describe("how much one Agent does", () => {
   it("is little for milk, however much the Family ever bought", async () => {
     const f = await family();
     await boughtBefore(f, 990);
+    vi.setSystemTime(NOW + 1000);
     const bytes = await taken(f, use(f, PARENT, "add_to_shopping_list", { items: [{ name: "thing 7" }, { name: "Plum" }] }));
     expect(bytes).toBeLessThan(20_000);
     // What it read counts too, although the same call counted its Items meanwhile.

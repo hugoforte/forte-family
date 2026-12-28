@@ -209,7 +209,8 @@ export async function releaseTemplatesOf(ctx: MutationCtx, member: Doc<"members"
     .collect();
   for (const template of owned) {
     if (goesWithItsOwner(template)) await dropTemplate(ctx, template._id);
-    else await ctx.db.patch("projectTemplates", template._id, { ownerId: parent._id, version: template.version + 1 });
+    // It says what it said, so a start that waits is still about this version.
+    else await ctx.db.patch("projectTemplates", template._id, { ownerId: parent._id });
   }
 }
 

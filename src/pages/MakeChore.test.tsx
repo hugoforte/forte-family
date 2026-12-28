@@ -16,6 +16,8 @@ vi.mock("../lib/time", async (original) => ({ ...(await original<object>()), dev
 const NOW = Date.UTC(2026, 11, 26, 15);
 const TODAY = Date.UTC(2026, 11, 26) / 86_400_000;
 
+const GONE = "The Task Take out the bins cannot be opened any more, so it did not become a Chore. What you typed is not saved.";
+
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const noButton = (name: string | RegExp) => expect(screen.queryByRole("button", { name })).toBeNull();
 const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
@@ -264,6 +266,8 @@ describe("Make it a Chore", () => {
     expect(screen.getByText("“Take out the bins” is a Chore now. Look under Chores whether its Points are right.")).toBeInTheDocument();
     expect(form()).toBeNull();
     expect(backend.chores).toHaveLength(1);
+    // The page has its other buttons again.
+    expect(button("Delete")).toBeInTheDocument();
   });
 });
 
@@ -318,7 +322,160 @@ describe("a Task that somebody did something to while the form is open", () => {
   it("is gone: the page says that nothing was saved", async () => {
     await start();
     elsewhere("bins", null);
-    expect(screen.getByText(/^The Task Take out the bins cannot be opened any more, or did not load, while you were editing it\. Your changes are not saved\.$/)).toBeInTheDocument();
+    expect(screen.getByText(GONE)).toBeInTheDocument();
+  });
+});
+
+describe("what is typed about the Chore", () => {
+  const WAITS = "You wrote this and did not save it yet.";
+  const typeIt = async () => {
+    const router = show();
+    await open();
+    type("Points", "5");
+    type("Chore", "Bins to the street");
+    return router;
+  };
+  const go = (router: ReturnType<typeof show>, to: string) => act(async () => router.navigate(to));
+
+  it("waits for a Parent who leaves the page, and is sent then", async () => {
+    const router = await typeIt();
+    expect(screen.queryByText(WAITS)).toBeNull();
+    await go(router, "/tasks");
+    expect(form()).toBeNull();
+    await go(router, "/tasks/task/bins");
+    expect(screen.getByRole("heading", { name: "Make it a Chore" })).toHaveFocus();
+    expect(screen.getByText(WAITS)).toBeInTheDocument();
+    expect([field("Chore").value, field("Points").value]).toEqual(["Bins to the street", "5"]);
+    await send();
+    expect(made()).toEqual([expect.objectContaining({ taskId: "bins", version: 1, title: "Bins to the street", points: 5 })]);
+    expect(form()).toBeNull();
+    expect(screen.getByText("“Bins to the street” is a Chore now, for Theo Marlowe: 5 Points once a Parent confirms it.")).toBeInTheDocument();
+  });
+
+  it.each([["Points", "5"], ["Chore", "Bins to the street"], ["Due (optional)", "2027-01-09T09:00"]])("waits when it is the %s alone", async (label, value) => {
+    const router = show();
+    await open();
+    type(label, value);
+    await go(router, "/tasks");
+    await go(router, "/tasks/task/bins");
+    expect(field(label).value).toBe(value);
+  });
+
+  it("does not wait when it is nothing", async () => {
+    const router = show();
+    await open();
+    await go(router, "/tasks");
+    await go(router, "/tasks/task/bins");
+    expect(form()).toBeNull();
+    expect(button("Make it a Chore")).toBeInTheDocument();
+  });
+
+  it("is not lost to another Task, whose page leads to it and can be changed all the same", async () => {
+    const router = await typeIt();
+    await go(router, "/tasks/task/shed");
+    noButton("Make it a Chore");
+    expect(button("Change")).toBeInTheDocument();
+    await act(async () => void fireEvent.click(screen.getByRole("link", { name: "Go back to it" })));
+    expect(field("Points").value).toBe("5");
+    // No Chore can come of this one, so its page has no word of the other.
+    await go(router, "/tasks/task/lamp");
+    expect(screen.queryByRole("link", { name: "Go back to it" })).toBeNull();
+  });
+
+  it("is given up with Cancel only when the Parent says so", async () => {
+    await typeIt();
+    confirmed.mockReturnValue(false);
+    await press("Cancel");
+    expect(confirmed).toHaveBeenLastCalledWith("Leave this without saving what you wrote?");
+    expect(field("Points").value).toBe("5");
+    confirmed.mockReturnValue(true);
+    await press("Cancel");
+    expect(form()).toBeNull();
+    expect(button("Make it a Chore")).toHaveFocus();
+  });
+
+  it("is asked about at a sign-out, which leads back to it, and is gone with the session", async () => {
+    const router = await typeIt();
+    await go(router, "/chores");
+    await press("Sign out");
+    expect(screen.getByText(/^What you wrote about a Chore is not saved\./)).toBeInTheDocument();
+    await press("Go back to it");
+    expect(router.state.location.pathname).toBe("/tasks/task/bins");
+    expect(field("Points").value).toBe("5");
+    backend.signedIn = false;
+    refresh();
+    expect(document.body.textContent).not.toMatch(/Bins/);
+  });
+
+  it("is compared with the Task as it is once the Parent is back", async () => {
+    const router = await typeIt();
+    await go(router, "/tasks");
+    elsewhere("bins", { title: "Bins and boxes" });
+    await go(router, "/tasks/task/bins");
+    expect(field("Points").value).toBe("5");
+    expect(screen.getByRole("alert")).toHaveTextContent("This Task was changed while you were editing it.");
+    await press("Load the current version");
+    expect([field("Chore").value, field("Points").value]).toEqual(["Bins and boxes", ""]);
+    expect(screen.queryByText(WAITS)).toBeNull();
+  });
+
+  it("is not called lost while its answer is on the way, also when the Task goes meanwhile", async () => {
+    await typeIt();
+    let answer = () => {};
+    backend.answer = new Promise((resolve) => (answer = resolve));
+    await send();
+    const { tasks } = backend;
+    elsewhere("bins", null);
+    expect(screen.queryByText(GONE)).toBeNull();
+    // The Chore was made a moment before the Task went.
+    backend.tasks = tasks;
+    await act(async () => answer());
+    expect(made()).toHaveLength(1);
+    expect(screen.queryByText(GONE)).toBeNull();
+  });
+
+  it("goes once the Task is a Chore meanwhile, or gone, and the page says so", async () => {
+    let router = await typeIt();
+    await go(router, "/tasks");
+    madeElsewhere("bins");
+    await go(router, "/tasks/task/bins");
+    expect(form()).toBeNull();
+    expect(screen.getByText(/is a Chore now\. Look under Chores/)).toBeInTheDocument();
+    cleanup();
+    backend.chores = [];
+    elsewhere("bins", { doneAt: undefined });
+    router = await typeIt();
+    await go(router, "/tasks");
+    elsewhere("bins", null);
+    await go(router, "/tasks/task/bins");
+    expect(screen.getByText(GONE)).toBeInTheDocument();
+    // Nothing is left to ask about.
+    await press("Sign out");
+    expect(screen.queryByText(/^What you wrote about/)).toBeNull();
+  });
+
+  it("stays while the Task does not load", async () => {
+    await typeIt();
+    backend.answers["tasks:task"] = new Error("Server Error");
+    refresh();
+    expect(form()).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent("This Task could not load. Try again in a moment.");
+    delete backend.answers["tasks:task"];
+    refresh();
+    expect(field("Points").value).toBe("5");
+  });
+
+  it("waits with what was wrong when the answer comes after the Parent left", async () => {
+    const router = await typeIt();
+    let answer = () => {};
+    backend.answer = new Promise((resolve) => (answer = resolve));
+    backend.failure = new ConvexError("A Family has at most 200 Chores to do at once");
+    await send();
+    await go(router, "/tasks");
+    await act(async () => answer());
+    await go(router, "/tasks/task/bins");
+    expect(screen.getByRole("alert")).toHaveTextContent("A Family has at most 200 Chores to do at once");
+    expect(field("Points").value).toBe("5");
   });
 });
 
@@ -407,9 +564,24 @@ describe("a Task that is a Chore now", () => {
     expect(button("Make it a Chore")).toBeInTheDocument();
   });
 
-  it("stays done on a list, which says why", async () => {
+  it("says so on a list of done ones, where it has no box either until the Chore is over", async () => {
     show("/tasks", kim);
     await press("Everyone's");
+    const row = () => screen.getByRole("link", { name: /^Take out the bins/ }).closest("li")!;
+    expect(row()).toHaveTextContent(/^Take out the bins .* · A Chore now/);
+    expect(within(row()).queryByRole("checkbox")).toBeNull();
+    backend.chores = [];
+    refresh();
+    expect(row()).not.toHaveTextContent("Chore");
+    expect(within(row()).getByRole("checkbox", { name: "Done: Take out the bins" })).toBeInTheDocument();
+  });
+
+  it("stays done on a list that did not know it yet, which says why", async () => {
+    const { chores } = backend;
+    backend.chores = [];
+    show("/tasks", kim);
+    await press("Everyone's");
+    backend.chores = chores;
     const done = screen.getByRole("checkbox", { name: "Done: Take out the bins" });
     await act(async () => void fireEvent.click(done));
     expect(stored("bins").doneAt).toBe(NOW);

@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_OPEN_ITEMS } from "../../convex/lib/shoppingRules";
 import App from "../App";
 import { leftBehind } from "../test/leftBehind";
-import { edited, holdLine, item, refresh, shop, startShop } from "../test/shoppingBackend";
-import { dana, theo } from "../test/taskBackend";
+import { doneBy, edited, holdLine, item, refresh, shop, startShop } from "../test/shoppingBackend";
+import { dana, kim, theo } from "../test/taskBackend";
 
 const signOut = vi.hoisted(() => vi.fn());
 vi.mock("convex/react", async () => (await import("../test/shoppingBackend")).convexReact);
@@ -80,9 +80,10 @@ describe("a pasted list", () => {
     // What is written now would be gone with the answer.
     expect(box()).toHaveAttribute("readonly");
     await answer();
-    expect(calls("bringIn")).toEqual([{ items: [{ name: "oat drink", amount: "2 l" }, { name: "Bread", amount: "2" }, { name: "7 Up" }] }]);
-    expect(onIt()).toEqual(["Milk", "oat drink: 2 l", "Bread: 2", "7 Up"]);
-    expect(statuses()).toContain("3 Items came on the list.");
+    // Milk too, by its name on the list: this Member counts on it now.
+    expect(calls("bringIn")).toEqual([{ items: [{ name: "oat drink", amount: "2 l" }, { name: "Bread", amount: "2" }, { name: "7 Up" }, { name: "Milk" }] }]);
+    expect(onIt().sort()).toEqual(["7 Up", "Bread: 2", "Milk", "oat drink: 2 l"]);
+    expect(statuses()).toContain("3 Items came on the list. 1 was there already.");
     expect(box().value).toBe("");
     expect(leaves()).toBe(true);
   });
@@ -95,9 +96,9 @@ describe("a pasted list", () => {
     expect(statuses()).toContain("1 Item, and an amount for 1 that is there already");
     expect(texts("Left out")).toEqual(["2 lines that are on the list already, or above: line 2 “Milk, 4”, line 3 “Tea, 5”. What is there stays as it is."]);
     await send();
-    expect(calls("bringIn")).toEqual([{ items: [{ name: "Eggs", amount: "12" }, { name: "Milk", amount: "3" }] }]);
+    expect(calls("bringIn")).toEqual([{ items: [{ name: "Eggs", amount: "12" }, { name: "Milk", amount: "3" }, { name: "Tea", amount: "5" }] }]);
     expect(onIt().sort()).toEqual(["Eggs: 12", "Milk: 3", "Rice", "Tea: a tin"]);
-    expect(statuses()).toContain("1 Item came on the list. 1 that was there got its amount.");
+    expect(statuses()).toContain("1 Item came on the list. 1 that was there got its amount. 1 was there already.");
     // What was there before stays, with it.
     await press("Take it back");
     expect(onIt().sort()).toEqual(["Milk: 3", "Rice", "Tea: a tin"]);
@@ -106,6 +107,21 @@ describe("a pasted list", () => {
     await press("Put the amount on the list");
     expect(onIt()).toContain("Rice: 2 bags");
     expect(statuses()).toContain("No Item came on the list. 1 that was there got its amount.");
+  });
+
+  it("brings its amount too for what somebody got while it was on its way", async () => {
+    startShop([item("tea", "Tea", { amount: "a tin" }), item("milk", "Milk", { amount: "2 l" })]);
+    show();
+    paste("Eggs", "tea", "Tea, 5", "Tea, 6", "Milk");
+    const answer = holdLine();
+    await send();
+    act(() => ["tea", "milk"].forEach((id) => edited(id, { status: "got", gotAt: Date.now(), gotBy: "kim" })));
+    await answer();
+    // As it is written there, and no amount for what has none there.
+    expect(onIt().sort()).toEqual(["Eggs", "Milk", "Tea: 5"]);
+    expect(statuses()).toContain("3 Items came on the list.");
+    await press("Take them back");
+    expect(onIt()).toEqual([]);
   });
 
   it("brings no amount to what a Child may not change", () => {
@@ -166,8 +182,21 @@ describe("a pasted list", () => {
     expect(calls("takeBack")).toHaveLength(1);
     expect(onIt()).toEqual(["Milk"]);
     expect(shop.items.find((one) => one._id === "tea")).toMatchObject({ status: "away", timesBought: 5 });
-    expect(statuses()).toContain("2 Items of your list are off the Shopping List again. Somebody got, changed or took off the other 1 since, or needs it for other Meals.");
+    expect(statuses()).toContain("2 Items of your list are off the Shopping List again. Somebody got, changed or took off the other 1 since, or asked for it too.");
     expect(has("Take them back")).toBe(false);
+  });
+
+  it("leaves what somebody asked for since, whether they typed it or brought a list of their own", async () => {
+    show();
+    paste("Eggs", "Tea", "Rice");
+    await send();
+    act(() => {
+      doneBy(kim, "add", { name: "eggs" });
+      doneBy(theo, "bringIn", { items: [{ name: "Rice" }] });
+    });
+    await press("Take them back");
+    expect(onIt().sort()).toEqual(["Eggs", "Milk", "Rice"]);
+    expect(statuses()).toContain("1 Item of your list is off the Shopping List again. Somebody got, changed or took off the other 2 since, or asked for them too.");
   });
 
   it("can still be taken back after a look at the Shopping List", async () => {

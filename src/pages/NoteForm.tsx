@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { useMutation, useQueries, type RequestForQueries } from "convex/react";
+import { useMutation } from "convex/react";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
@@ -7,6 +7,7 @@ import type { Decision } from "../../convex/lib/accessRules";
 import { MAX_NOTE_TEXT, parseNote } from "../../convex/lib/noteRules";
 import { whoSees, type ShownTask, type TaskShownTo } from "../../convex/lib/taskRules";
 import { LoadedCurrent, SaveProblem } from "../design/changedSince";
+import { NamesLost, useMembers, type Members } from "../design/familyNames";
 import { NoConnection } from "../design/healthUi";
 import { userMessage } from "../lib/errors";
 import { newKey } from "../lib/newKey";
@@ -31,9 +32,6 @@ type Props = {
 // How full the text is, said once it is nearly full.
 const COUNTS_FROM = MAX_NOTE_TEXT - 1_000;
 
-type Members = readonly Pick<Doc<"members">, "_id" | "name" | "role">[];
-const QUERIES: RequestForQueries = { members: { query: api.members.list, args: {} } };
-
 // As high as the text needs, within what a screen shows, on a phone's width.
 const rowsFor = (text: string): number => Math.min(24, Math.max(8, 1 + text.split("\n").reduce((rows, line) => rows + Math.max(1, Math.ceil(line.length / 40)), 0)));
 
@@ -42,10 +40,7 @@ export function NoteForm({ viewer, live, add: mayAdd, onDone }: Props) {
   const { form: open, unsaved, change, makeNew, load, close } = useOpenNote();
   const form = open!;
   const { opened, typed, saving, error } = form;
-  // Not useQuery, which throws: what is typed stays in sight when it fails.
-  const listed = useQueries(QUERIES).members as Members | Error | undefined;
-  const isUnnamed = listed instanceof Error;
-  const members = isUnnamed ? undefined : listed;
+  const { members, isLost } = useMembers();
   const add = useMutation(api.notes.add);
   const edit = useMutation(api.notes.change);
   const [advice, count, readers] = [useId(), useId(), useId()];
@@ -65,7 +60,7 @@ export function NoteForm({ viewer, live, add: mayAdd, onDone }: Props) {
   // It asks by name before others see the Note, or see what is typed since the form began,
   // and the button waits for the names. Without them it does not ask, and does not save.
   const isShownAnew = opened !== null && (typed.shownTo !== shownToOf(opened) || opened.shownTo !== typed.shownAtFirst);
-  const waits = isShownAnew && !members && !isUnnamed;
+  const waits = isShownAnew && !members && !isLost;
 
   // Opened a moment ago, or shown again to a Member who had left it.
   const [kept] = useState(unsaved);
@@ -184,11 +179,8 @@ export function NoteForm({ viewer, live, add: mayAdd, onDone }: Props) {
             </select>
           </label>
         )}
-        {isUnnamed ? (
-          <p id={readers} role="alert" className="form-msg alert-msg">
-            Who can read it could not load.
-            {isShownAnew && " So you cannot change who sees this Note now. What you wrote is still here. Try again in a moment."}
-          </p>
+        {isLost ? (
+          <NamesLost id={readers} what="Who can read it" stops={isShownAnew && "So you cannot change who sees this Note now."} />
         ) : (
           <p id={readers} className="meta">{readersText(members, viewer, audience)}</p>
         )}

@@ -39,7 +39,7 @@ export const change = mutation({
 });
 
 export const takeOff = mutation({
-  args: { itemId: v.string(), version: v.number() },
+  args: { itemId: v.string(), version: v.number(), listedAt: v.optional(v.number()) },
   handler: async (ctx, args) => await applyOrPropose(ctx, await getCaller(ctx), "item.takeOff", args),
 });
 
@@ -88,6 +88,6 @@ export const bringIn = mutation({
 });
 
 export const takeBack = mutation({
-  args: { came: v.array(v.object({ itemId: v.string(), version: v.number() })), meals: v.optional(v.array(v.object({ mealId: v.string(), at: v.number() }))) },
+  args: { came: v.array(v.object({ itemId: v.string(), version: v.number(), listedAt: v.optional(v.number()) })), meals: v.optional(v.array(v.object({ mealId: v.string(), at: v.number() }))) },
   handler: async (ctx, { came, meals }) => await takeBackItems(ctx, await getCaller(ctx), came, meals),
 });

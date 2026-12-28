@@ -294,10 +294,53 @@ describe("the plan", () => {
     // Alex gets no way to take back what Pat planned.
     expect(await plan(f, WED, say("curry"), {}, "alex")).toEqual({ status: "applied" });
     expect(await refusal(plan(f, WED, say("curry"), { who: { servings: 9 } }, "alex"))).toBe(PLANNED_SINCE);
-    expect(await mealOn(f, WED)).toEqual(first);
+    expect(await mealOn(f, WED)).toEqual({ ...first, version: 2 });
     // Breakfast and lunch are other Meals of the day.
     for (const slot of ["breakfast", "lunch"] as const) await plan(f, WED, say("Toast"), { slot });
     expect(await lookOf(f)).toHaveLength(5);
+  });
+
+  // Each way in which somebody wants the Curry that Pat planned for Wednesday.
+  const WANTS: Record<string, (f: Awaited<ReturnType<typeof family>>, seen: { mealId: string; version: number }) => Promise<unknown>> = {
+    "plans it": async (f) => expect(await plan(f, WED, say("curry"), {}, "alex")).toEqual({ status: "applied" }),
+    "chooses it for the Meal that is there": async (f, seen) => expect(await change(f, { ...seen, food: say("curry") }, "alex")).toEqual({ status: "applied" }),
+    "asked for it, and a Parent says yes": async (f) => await decide(f, "Plan Curry for dinner on Wed, Jan 6"),
+    // The Agent of whoever planned it: they may not know what it did.
+    "plans it as their Agent": async (f) => {
+      await setAccess(f, { kind: "agent", memberId: f.ids.pat }, "act");
+      await asAgent(f, f.ids.pat, async (ctx, caller) => await planMeal(ctx, caller, { day: WED, slot: "dinner", food: say("curry") }));
+    },
+  };
+  it.each(Object.entries(WANTS))("is not taken back by whoever planned it once somebody else %s too", async (_, want) => {
+    const f = await family();
+    await plan(f, WED, say("Curry"), {}, "sam");
+    const { meal } = await plan(f, WED, say("Curry"));
+    await want(f, meal!);
+    expect(await refusal(f.as.pat.mutation(api.meals.takeOff, meal!))).toBe(MEAL_CHANGED);
+    expect(await mealOn(f, WED)).toMatchObject({ name: "Curry", plannedBy: { name: "Pat" } });
+    // Whoever looks at it as it is now takes it off.
+    await f.as.pat.mutation(api.meals.takeOff, { mealId: meal!.mealId, version: 2 });
+    expect(await lookOf(f)).toHaveLength(2);
+  });
+
+  it("is taken back when whoever planned it says it twice, and when somebody else only looks or asks", async () => {
+    const f = await family();
+    const { meal } = await plan(f, WED, say("Curry"));
+    expect(await plan(f, WED, say("curry"))).toEqual({ status: "applied" });
+    expect(await change(f, { ...meal!, food: say("Curry") })).toEqual({ status: "applied" });
+    await planOf(f, "alex");
+    expect(await plan(f, WED, say("Curry"), {}, "sam")).toEqual({ status: "proposed" });
+    // Who eats is no word on the food.
+    expect(await change(f, { ...meal!, who: {} }, "alex")).toEqual({ status: "applied" });
+    expect(await f.as.pat.mutation(api.meals.takeOff, meal!)).toEqual({ status: "applied" });
+  });
+
+  it("stays when somebody else chose the same food for it since it got that", async () => {
+    const f = await family();
+    const { meal } = await change(f, { mealId: f.meals.stew, version: 1, food: say("Curry") });
+    expect(await change(f, { ...meal!, food: say("Curry") }, "alex")).toEqual({ status: "applied" });
+    expect(await refusal(change(f, { ...meal!, food: say("Stew-word") }))).toBe(MEAL_CHANGED);
+    expect((await lookOf(f))[0]).toBe("0 dinner Curry");
   });
 
   it("is made for today or later, as far ahead as the page goes", async () => {
@@ -399,6 +442,19 @@ describe("a change of a Meal", () => {
     await plan(f, WED, say("Pasta"));
     expect(await refusal(decide(f, "Plan Curry for dinner on Wed, Jan 6, for Sam, Robin and Pat, 1 serving"))).toBe(PLANNED_SINCE);
     expect(await waiting(f)).toHaveLength(5);
+  });
+});
+
+describe("what the page takes back", () => {
+  it.each<[string, (f: Food_, seen: { mealId: string; version: number }) => Promise<unknown>]>([
+    ["who eats", async (f, seen) => await change(f, { ...seen, who: { servings: 3 } })],
+    ["the slot", async (f, seen) => await move(f, { ...seen, day: MON, slot: "lunch" })],
+    ["the day", async (f, seen) => await move(f, { ...seen, day: WED })],
+    ["the food", async (f, seen) => await change(f, { ...seen, food: say("Curry") })],
+  ])("is a change of %s alone too", async (_, press) => {
+    const f = await family();
+    const meal = { mealId: f.meals.stew, version: 2 };
+    expect(await press(f, { ...meal, version: 1 })).toEqual({ status: "applied", meal });
   });
 });
 

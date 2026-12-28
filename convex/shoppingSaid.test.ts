@@ -57,7 +57,7 @@ describe("one sentence", () => {
 
   it("knows a thing by the name that it has on the list, and says which amount is there", async () => {
     const f = await family();
-    await put(f, "Lemon", { amount: "1", addedBy: f.ids.sam });
+    await put(f, "Lemon", { amount: "1", addedBy: f.ids.sam, listedAt: NOW - 2000 });
     await put(f, "Eggs", { addedBy: f.ids.sam });
     await put(f, "Peppers", { addedBy: f.ids.sam });
     expect(await say(f, "pat", { name: "lemons", amount: "2" }, { name: "EGG", amount: "12" }, { name: "pepper" })).toEqual([
@@ -157,7 +157,7 @@ describe("one sentence at Suggest", () => {
     await say(f, "sam", { name: "milk", amount: "2 l" }, { name: "lemons", amount: "2" }, { name: "tea" });
     await put(f, "Milk", { addedBy: f.ids.pat });
     await put(f, "Lemon", { addedBy: f.ids.pat, amount: "1" });
-    await decide(f);
+    expect(await decide(f)).toBe("The Shopping List has Milk and Lemon (1) already, and those stay as they are.");
     expect(await open(f)).toEqual([["Milk", undefined, "Pat", false], ["Lemon", "1", "Pat", false], ["tea", undefined, "Sam", true]]);
     expect(await lines(f)).toEqual([expect.stringContaining("approved"), expect.stringContaining("proposed")]);
   });

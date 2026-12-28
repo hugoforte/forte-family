@@ -53,8 +53,10 @@ type Came = Pick<FunctionReturnType<typeof api.shopping.bringIn>, "came" | "meal
 // Of the Ingredients of a Recipe or of Meals. `meals` are those of the Meal Plan that they
 // are for, `onList` the Items there that these count on, and `listedLast` is there when they
 // count on something at home (BringIn). `notAdded` has the amounts that the page saw the
-// list would not take, and `cut` the things whose amount an Item does not hold all of.
-type About = { meals?: readonly ToList[]; onList?: BringIn["onList"]; listedLast?: number; notAdded?: readonly Kept[]; cut?: readonly string[] };
+// list would not take, where it does not send them, and `cut` the things whose amount an
+// Item does not hold all of. `asked` is what is there already (askedOf), where these are
+// for no Meals: the answer says which of its amounts the list did not take.
+type About = { asked?: readonly ItemFields[]; meals?: readonly ToList[]; onList?: BringIn["onList"]; listedLast?: number; notAdded?: readonly Kept[]; cut?: readonly string[] };
 
 type State = {
   held: ReadonlyMap<string, Held>;
@@ -154,6 +156,9 @@ function mealsStayText(stay: number, all: number): string {
   return `${which} on the list: somebody put ${stay === 1 ? "it" : "them"} there again since.`;
 }
 
+// Of the Items that somebody takes back, those that are not theirs alone any more.
+const itemsStayText = (stay: number) => (stay === 0 ? "" : ` Somebody got, changed or took off the other ${stay} since, or asked for ${stay === 1 ? "it" : "them"} too.`);
+
 // What is to buy as this page has it: without what was ticked here, which the list
 // has until that is saved.
 export const withoutTicked = (open: readonly OpenItem[], held: State["held"]) =>
@@ -161,6 +166,23 @@ export const withoutTicked = (open: readonly OpenItem[], held: State["held"]) =>
     const change = held.get(_id);
     return !(change?.got && change.item.version === version);
   });
+
+// What is on the list already of what somebody brings to it, but for what gets its amount.
+// It is sent all the same, as from the field to add with: whoever put it there could take
+// it back from under them, or somebody has got it by now, and then it comes on the list
+// anew. So it goes with the amount that they bring, the first where they bring two.
+export function askedOf(open: readonly OpenItem[], { same, gets }: { same: readonly ItemFields[]; gets: readonly ItemFields[] }): ItemFields[] {
+  const given = new Set(gets.map(({ name }) => wordsOf(name)));
+  const asked = new Map<string, ItemFields>();
+  for (const { name, amount } of same) {
+    const words = wordsOf(name);
+    if (!given.has(words) && asked.get(words)?.amount === undefined) asked.set(words, { name, amount });
+  }
+  return open.flatMap(({ name }) => {
+    const line = asked.get(wordsOf(name));
+    return line ? [{ name, ...(line.amount !== undefined && { amount: line.amount }) }] : [];
+  });
+}
 
 export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState(NONE);
@@ -339,8 +361,8 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
         put({ bringing: from, arrived: null, news: null, problem: null });
         // Sent twice it would put nothing there twice: the server knows an Item by its
         // words, and takes all of the list at once.
-        const { meals, onList, listedLast } = about;
-        send.current.bringIn({ items, ...(meals && { meals: [...meals] }), ...(onList && { onList }), ...(listedLast !== undefined && { listedLast }) }).then(
+        const { asked = [], meals, onList, listedLast } = about;
+        send.current.bringIn({ items: [...items, ...asked], ...(meals && { meals: [...meals] }), ...(onList && { onList }), ...(listedLast !== undefined && { listedLast }) }).then(
           (answer) => put({ bringing: null, arrived: { came: answer.came, meals: answer.meals, from }, news: arrivedText({ ...answer, over: over + answer.over }, from, about), ...(isPasted(from) && over + answer.over === 0 && { pasted: "" }) }),
           (err: unknown) => put({ bringing: null, problem: `${isPasted(from) ? "Your list is" : "The Ingredients are"} not on the Shopping List. ${userMessage(err)}` }),
         );
@@ -354,7 +376,7 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
         put({ bringing: from, news: null, problem: null });
         send.current.takeBack({ came, ...(meals.length > 0 && { meals }) }).then(
           ({ gone, stays, mealsStay }) => {
-            const items = `${itemsText(gone)} of ${whose} ${gone === 1 ? "is" : "are"} off the Shopping List again.${stays > 0 ? ` Somebody got, changed or took off the other ${stays} since, or needs ${stays === 1 ? "it" : "them"} for other Meals.` : ""}`;
+            const items = `${itemsText(gone)} of ${whose} ${gone === 1 ? "is" : "are"} off the Shopping List again.${itemsStayText(stays)}`;
             const isNothing = came.length === 0 && mealsStay > 0 && mealsStay === meals.length;
             const news = [came.length > 0 ? items : isNothing ? "" : "Taken back.", mealsStayText(mealsStay, meals.length)].filter(Boolean).join(" ");
             put({ bringing: null, arrived: null, news });
@@ -365,8 +387,8 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
       takeOff: ({ key, items }, whose) => {
         if (now.current.taking !== null) return;
         put({ taking: key, news: null, problem: null });
-        send.current.takeBack({ came: items.map(({ _id, version }) => ({ itemId: _id, version })) }).then(
-          ({ gone, stays }) => put({ taking: null, news: `${itemsText(gone)} of ${whose} left the list.${stays > 0 ? ` Somebody got, changed or took off the other ${stays} since.` : ""}` }),
+        send.current.takeBack({ came: items.map(({ _id, version, listedAt }) => ({ itemId: _id, version, listedAt })) }).then(
+          ({ gone, stays }) => put({ taking: null, news: `${itemsText(gone)} of ${whose} left the list.${itemsStayText(stays)}` }),
           (err: unknown) => put({ taking: null, problem: `The Items of ${whose} are still on the list. ${userMessage(err)}` }),
         );
       },

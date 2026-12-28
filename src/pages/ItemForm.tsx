@@ -17,7 +17,7 @@ export function ItemForm({ now, order }: { now: OpenItem | undefined; order: rea
   const edit = useMutation(api.shopping.change);
   const takeOff = useMutation(api.shopping.takeOff);
   const { opened, typed, saving, error, loads } = form!;
-  const { _id: itemId, version, name: was } = opened!;
+  const { _id: itemId, version, listedAt, name: was } = opened!;
   const name = useRef<HTMLInputElement>(null);
   useEffect(() => name.current?.focus(), [loads]);
 
@@ -89,7 +89,7 @@ export function ItemForm({ now, order }: { now: OpenItem | undefined; order: rea
         </div>
       )}
       {!isGone && (
-        <button type="button" disabled={saving} onClick={() => void run(() => takeOff({ itemId, version }), `“${was}” is off the list.`)} className="btn btn-danger btn-inline">
+        <button type="button" disabled={saving} onClick={() => void run(() => takeOff({ itemId, version, listedAt }), `“${was}” is off the list.`)} className="btn btn-danger btn-inline">
           Take it off the list
         </button>
       )}

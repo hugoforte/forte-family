@@ -585,6 +585,7 @@ describe("the two lists", () => {
       subtasksTotal: 1,
       subtasksDone: 0,
       isDone: false,
+      isChore: false,
       tick: "allow",
       // It is in no Project, so there is no board to move it on.
       mayMove: false,

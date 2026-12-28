@@ -3,9 +3,10 @@ import { Link } from "react-router-dom";
 
 // A form that is open, and what is typed in it: that of a Visit
 // (openVisit.tsx), of a Medication (openMedication.tsx), of a report
-// (openDocument.tsx), of a Task (openTask.tsx), of a Project
-// (openProject.tsx), of a Project Template (openTemplate.tsx), of an Item
-// (openItem.tsx), of a Recipe (openRecipe.tsx) and of a Note (openNote.tsx). A tap on a tab
+// (openDocument.tsx), of a Task (openTask.tsx), of the Chore that it becomes
+// (openChore.tsx), of a Project (openProject.tsx), of a Project Template
+// (openTemplate.tsx), of an Item (openItem.tsx), of a Recipe
+// (openRecipe.tsx) and of a Note (openNote.tsx). A tap on a tab
 // or the back button does not lose it: it is kept above the pages, and its own
 // page shows it again. It is kept in the memory of this page alone, never in the
 // browser's storage or history (ADR-0012): a sign-out, here or in another tab,

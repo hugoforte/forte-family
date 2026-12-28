@@ -144,8 +144,21 @@ const next = ({ _id, version }: StoredMeal) => ({ mealId: _id, version: version 
 function opened({ mealId, version }: { mealId: string; version: number }): StoredMeal {
   const row = kitchen.meals.find(({ _id }) => _id === mealId);
   if (!row) throw new ConvexError("This Meal is not on the plan any more");
-  if (row.version !== version) throw new ConvexError("This Meal changed since. Look at it again");
+  if (row.version !== version) throw new ConvexError("This Meal changed since, or somebody else wants it too. Look at it again");
   return row;
+}
+// As in the backend: with the next version, whoever planned it takes it back no more.
+function wantToo(row: StoredMeal): { status: string } {
+  if (row.plannedBy !== viewerNow().memberId || row.byAgent) put(row._id, row);
+  return { status: "applied" };
+}
+// What another Member does on the Meal Plan meanwhile, with a mutation of their own.
+export function wantedBy(member: typeof shop.viewer, name: "plan" | "change", args: object): void {
+  const { viewer } = shop;
+  shop.viewer = member;
+  apply(`meals:${name}`, args);
+  shop.viewer = viewer;
+  refresh();
 }
 const PLANNED_SINCE = "Somebody planned something else there meanwhile. Look at it, then choose again";
 
@@ -158,7 +171,7 @@ function apply(name: string, raw: unknown): unknown {
     if (there && !(isSameFood(there, dish) && (isSameEating(who, {}) || isSameEating(who, there)))) throw new ConvexError(PLANNED_SINCE);
     if (decideMeal(viewer, "plan") === "propose") return { status: "proposed" };
     requirePlanDay(place.day, Date.now());
-    if (there) return { status: "applied" };
+    if (there) return wantToo(there);
     const _id = `meal${++made}`;
     kitchen.meals = [...kitchen.meals, { ...place, ...dish, ...who, _id, version: 1, plannedBy: viewer.memberId, wishedBy: fulfill(dish) }];
     if (args.was && kitchen.marks[args.was] && !kitchen.meals.some((one) => one._id === args.was)) {
@@ -173,7 +186,7 @@ function apply(name: string, raw: unknown): unknown {
     const dish = args.food === undefined ? row : dishOf(parseFood(args.food));
     const who = args.who === undefined ? { eaters: row.eaters, servings: row.servings } : { eaters: undefined, servings: undefined, ...parseEating(args.who) };
     const isOther = !isSameFood(row, dish);
-    if (!isOther && isSameEating(row, who)) return { status: "applied" };
+    if (!isOther && isSameEating(row, who)) return args.food === undefined ? { status: "applied" } : wantToo(row);
     if (isOther) wishAgain(row);
     put(row._id, { ...row, ...who, ...(isOther && { kind: dish.kind, recipeId: dish.recipeId, words: dish.words, plannedBy: viewer.memberId, byAgent: undefined, wishedBy: fulfill(dish) }) });
     return { status: "applied", meal: next(row) };

@@ -13,7 +13,7 @@ import { thingsOf, withoutComma, type Source, type Thing } from "../lib/recipeLi
 import { Arrived } from "./Arrived";
 import { SubmitButton } from "./openForm";
 import { isAtHome, useRecipePages, wasAtHome } from "./openRecipe";
-import { itemsText, useShoppingChanges, withoutTicked, type ShoppingList } from "./shoppingChanges";
+import { askedOf, itemsText, useShoppingChanges, withoutTicked, type ShoppingList } from "./shoppingChanges";
 
 // Ingredients on their way to the Shopping List, of one Recipe (RecipeToList.tsx) or of
 // the Meals of a week (PlanToList.tsx): a Member goes along the cupboards, ticks what is
@@ -121,7 +121,7 @@ export function AtHome({ whose, from, sources, list, meals = [], batch, wantsOf,
     const onList = same.flatMap((line) => itemThere(line) ?? []).map(({ _id, version }) => ({ itemId: _id, version }));
     // Somebody else may use up what is at home while this is on its way.
     const countsOnHome = things.some((line) => !has(same, line) && isHome(line));
-    bringIn(sent.map(({ name, amount }): ItemFields => ({ name, ...(amount !== undefined && { amount }) })), over.length, from, { notAdded, cut, ...(isAll && { meals, onList, ...(countsOnHome && { listedLast: batch }) }) });
+    bringIn(sent.map(({ name, amount }): ItemFields => ({ name, ...(amount !== undefined && { amount }) })), over.length, from, { cut, ...(isAll ? { notAdded, meals, onList, ...(countsOnHome && { listedLast: batch }) } : { asked: askedOf(open, { same, gets }) }) });
   }
 
   function noteOf(line: Line): string {

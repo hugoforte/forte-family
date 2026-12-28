@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { MemoryRouter } from "react-router-dom";
 import { ConvexError } from "convex/values";
@@ -94,6 +94,88 @@ describe("Chores", () => {
     fireEvent.click(within(waiting).getByRole("button", { name: "Confirm" }));
     expect(state.mutation).toHaveBeenCalledWith({ choreId: "c1" });
     expect(await screen.findByRole("status")).toHaveTextContent("Sam earned 5 Points.");
+  });
+
+  describe("once a row is decided", () => {
+    const three = (over: object) => ["Dishes", "Trash", "Laundry"].map((title) => chore({ _id: title, title, assigneeId: "sam", assigneeName: "Sam", ...over }));
+    const rows = (name: string) => within(screen.getByRole("list", { name })).getAllByRole("listitem");
+    // As the backend does it: the row leaves the list, and then the answer is there.
+    const takesAway = (id: string, answer: unknown = { status: "applied" }) =>
+      state.mutation.mockImplementationOnce(async () => {
+        const list = state.list as { chores: { _id: string }[] };
+        state.list = { ...list, chores: list.chores.filter(({ _id }) => _id !== id) };
+        return answer;
+      });
+    const press = async (list: string, name: string, at: number) => {
+      const button = within(rows(list)[at]).getByRole("button", { name });
+      button.focus();
+      await act(async () => void fireEvent.click(button));
+      return button;
+    };
+
+    it.each([
+      ["Waiting for a Parent", "Confirm", parent, { status: "done", doneByName: "Sam" }, "Sam earned 5 Points."],
+      ["Waiting for a Parent", "Send back", parent, { status: "done", doneByName: "Sam" }, "Trash was sent back."],
+      ["To do", "Confirm", parent, {}, "Sam earned 5 Points."],
+      ["To do", "Done", sam, {}, "Marked done. A Parent confirms it."],
+      ["To do", "Delete", parent, {}, "Trash was deleted."],
+    ] as const)("says so in its place in “%s” after “%s”, with the focus there", async (list, name, viewer, over, said) => {
+      vi.spyOn(window, "confirm").mockReturnValue(true);
+      state.list = { chores: three(over), confirmed: [], points: [] };
+      show(viewer);
+      takesAway("Trash");
+      await press(list, name, 1);
+      expect(screen.getByText(said)).toHaveFocus();
+      expect(rows(list).map((li) => li.textContent)).toEqual([expect.stringMatching(/^Dishes/), said, expect.stringMatching(/^Laundry/)]);
+      // The next one says it in its own place, and the last one leaves the words there alone.
+      takesAway("Laundry");
+      await press(list, name, 2);
+      expect(rows(list).map((li) => li.textContent)).toEqual([expect.stringMatching(/^Dishes/), expect.stringContaining(said.replace("Trash", "Laundry"))]);
+    });
+
+    it("keeps the focus on its button, says why beside it and takes one press at a time, when it is refused", async () => {
+      state.list = { chores: three({ status: "done", doneByName: "Sam" }), confirmed: [], points: [] };
+      show(parent);
+      let refuse: (err: Error) => void = () => {};
+      state.mutation.mockImplementationOnce(() => new Promise((_, reject) => (refuse = reject)));
+      const button = await press("Waiting for a Parent", "Confirm", 2);
+      expect(button).toBeEnabled();
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      await press("Waiting for a Parent", "Send back", 0);
+      button.focus();
+      expect(state.mutation).toHaveBeenCalledTimes(1);
+      await act(async () => refuse(new ConvexError("The Chore Laundry is already confirmed")));
+      expect(button).toHaveFocus();
+      expect(button).toHaveAttribute("aria-disabled", "false");
+      expect(rows("Waiting for a Parent")[2]).toHaveTextContent("The Chore Laundry is already confirmed");
+      expect(screen.getByRole("alert")).toHaveClass("lost-msg");
+    });
+
+    it("asks and opens nothing while a press is on its way", async () => {
+      const ask = vi.spyOn(window, "confirm").mockReturnValue(true);
+      ask.mockClear();
+      state.list = { chores: three({}), confirmed: [], points: [] };
+      show(parent);
+      state.mutation.mockImplementationOnce(() => new Promise(() => {}));
+      await press("To do", "Confirm", 0);
+      for (const name of ["Edit", "Delete"]) await press("To do", name, 1);
+      expect(ask).not.toHaveBeenCalled();
+      expect(screen.queryByRole("form", { name: "Change Trash" })).not.toBeInTheDocument();
+      expect(state.mutation).toHaveBeenCalledTimes(1);
+    });
+
+    it("says what was saved at the row, with the focus there, and keeps another form open", async () => {
+      state.list = { chores: three({}), confirmed: [], points: [] };
+      show(parent);
+      await press("To do", "Edit", 0);
+      fireEvent.change(within(screen.getByRole("form", { name: "Change Dishes" })).getByLabelText("Points"), { target: { value: "9" } });
+      await press("To do", "Edit", 2);
+      state.mutation.mockResolvedValueOnce({ edit: { status: "applied" } });
+      await act(async () => void fireEvent.click(within(screen.getByRole("form", { name: "Change Laundry" })).getByRole("button", { name: "Save" })));
+      expect(screen.getByText("Laundry was saved.")).toHaveFocus();
+      expect(rows("To do")[2]).toHaveTextContent(/^Laundry was saved\.$/);
+      expect(within(screen.getByRole("form", { name: "Change Dishes" })).getByLabelText("Points")).toHaveValue(9);
+    });
   });
 
   it("tells a Child their new Chore went to a Parent as a Proposal", async () => {

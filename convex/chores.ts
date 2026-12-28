@@ -12,6 +12,7 @@ import { notify, syncReminder } from "./lib/notify";
 import { balanceOf, changePoints } from "./lib/points";
 import { applyOrPropose, MAX_WAITING_IN_ALL } from "./lib/proposals";
 import { minutesOfDay, nextDue, repeatsValidator } from "./lib/repeat";
+import { noteNext } from "./lib/taskChores";
 import { allMembers, MAX_MEMBERS } from "./members";
 import { choreStatusValidator } from "./schema";
 
@@ -238,6 +239,7 @@ export const confirm = mutation({
       });
       await syncReminder(ctx, nextId);
       await moveProposals(ctx, chore._id, nextId);
+      await noteNext(ctx, chore._id, nextId);
     }
     await recordActivity(ctx, "chore.confirmed", parent._id, child, {
       area: "choresAndRewards",

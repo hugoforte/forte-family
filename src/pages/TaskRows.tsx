@@ -64,7 +64,8 @@ function whoText({ assignee, owner }: TaskRow, viewerId: string, list: ListName)
 export type Card = { button: ReactNode; below: ReactNode; mayMove: boolean; isDragged: boolean; drop?: "before" | "after" };
 
 // One Task of a list: its tick, and all the rest as the way to its page. Where
-// the tick is not the viewer's to set, its page says what they can do.
+// the tick is not the viewer's to set, or it is a Chore now, its page says what they
+// can do.
 function TaskLine({ row, viewer, list, zone, card, onTick }: { row: TaskRow; viewer: Doc<"members">; list: ListName; zone: string; card?: Card; onTick: OnTick }) {
   const { held, undo } = useTicks();
   const now = useNow();
@@ -78,6 +79,7 @@ function TaskLine({ row, viewer, list, zone, card, onTick }: { row: TaskRow; vie
   const details = [
     whoText(row, viewer._id, list),
     row.isDone ? doneText(row, now) : when,
+    row.isChore ? "A Chore now" : "",
     row.repeats ? everyText(row.repeats) : "",
     row.subtasksTotal > 0 ? `${row.subtasksDone} of ${row.subtasksTotal} subtasks` : "",
     row.hasNotes ? "Notes" : "",
@@ -85,7 +87,7 @@ function TaskLine({ row, viewer, list, zone, card, onTick }: { row: TaskRow; vie
   ].filter(Boolean);
   const parts = (
     <>
-      {row.tick === "allow" ? <TickBox title={row.title} isDone={isDone} onTick={onTick} /> : <span className="tick-gap" />}
+      {row.tick === "allow" && !row.isChore ? <TickBox title={row.title} isDone={isDone} onTick={onTick} /> : <span className="tick-gap" />}
       <Link to={`/tasks/task/${row._id}`} state={inProject ? { project: list } : undefined} className="task-link">
         <span dir="auto" className={`row-title ${isDone ? "done-text" : ""}`}>
           {row.title}

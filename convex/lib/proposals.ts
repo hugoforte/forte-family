@@ -63,7 +63,9 @@ const EMPTIED_AREAS: readonly Area[] = ["health", "meetings", "notes"];
 //   again (that would propose once more). On approval it runs later than the
 //   Proposal was made: an edit checks that its record has not changed since,
 //   and throws a ConvexError if it has, which leaves the Proposal waiting. It
-//   gets the Proposal that it applies, if it is one.
+//   gets the Proposal that it applies, if it is one. What it gives back is one plain
+//   sentence for the Parent who says yes: how it came out, where the summary does not
+//   say so. None about Health or what a Parent may not see.
 // - noted hears of each line in the Activity about a Proposal of its kind: that it was
 //   made, and what a Parent decided.
 // - makesRoom, for a kind whose proposer must not learn from a refusal what a Parent did:
@@ -75,7 +77,7 @@ export type ProposalKind<Args = never> = {
   parse: (args: unknown) => Args;
   check?: (ctx: MutationCtx, args: Args, caller: Caller) => Promise<void>;
   summarize: (args: Args, ctx: MutationCtx, caller: Caller) => string | Promise<string>;
-  apply: (ctx: MutationCtx, args: Args, proposer: Caller, proposalId?: Id<"proposals">) => Promise<void>;
+  apply: (ctx: MutationCtx, args: Args, proposer: Caller, proposalId?: Id<"proposals">) => Promise<string | void>;
   noted?: (ctx: MutationCtx, proposal: Pick<Doc<"proposals">, "_id" | "args">, activityId: Id<"activity">) => Promise<void>;
   makesRoom?: true;
 };
@@ -198,7 +200,8 @@ export async function markDecided(
 }
 
 // A Parent approves (applying the change) or declines a waiting Proposal. A
-// change that fails to apply throws, which leaves the Proposal waiting.
+// change that fails to apply throws, which leaves the Proposal waiting. The answer is
+// what apply says of it, if anything.
 //
 // recordSeen is the app's word that it showed the record of a Health Proposal,
 // whose summary does not tell two apart. An app opened before it could do that
@@ -209,11 +212,12 @@ export async function decideProposal(
   approve: boolean,
   kinds: ProposalKinds = proposalKinds(),
   recordSeen = false,
-): Promise<void> {
+): Promise<string | null> {
   const parent = await requireParent(ctx);
   const proposal = await ctx.db.get("proposals", proposalId);
   if (!proposal) throw new ConvexError("That Proposal is gone");
   if (proposal.status !== "pending") throw new ConvexError("That Proposal was already decided");
+  let said: string | void = undefined;
   if (approve) {
     if (!Object.hasOwn(kinds, proposal.kind)) {
       throw new ConvexError("This kind of change can no longer be applied; decline it instead");
@@ -234,7 +238,8 @@ export async function decideProposal(
       throw new ConvexError(`${who} now has ${ACCESS_LEVEL_NAMES[level]} in ${AREA_NAMES[proposal.area]}; decline it instead`);
     }
     const k = kinds[proposal.kind];
-    await k.apply(ctx, k.parse(JSON.parse(proposal.args)), proposer, proposalId);
+    said = await k.apply(ctx, k.parse(JSON.parse(proposal.args)), proposer, proposalId);
   }
   await markDecided(ctx, proposal, approve, parent);
+  return said ?? null;
 }

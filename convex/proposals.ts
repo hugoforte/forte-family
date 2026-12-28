@@ -86,11 +86,10 @@ export const mine = query({
 // "Approve" (health.proposed), and says that it did: recordSeen. What the
 // Parent saw is what they approve: such a Proposal is about one record at one
 // version, and is emptied when that record changes (ADR-0012).
+//
+// The answer is one sentence about how it came out, or null. It can name an Item of the
+// Shopping List, so it has no `returns`: a refused one would go in a log (ADR-0015).
 export const decide = mutation({
   args: { proposalId: v.id("proposals"), approve: v.boolean(), recordSeen: v.optional(v.boolean()) },
-  returns: v.null(),
-  handler: async (ctx, { proposalId, approve, recordSeen }) => {
-    await decideProposal(ctx, proposalId, approve, proposalKinds(), recordSeen);
-    return null;
-  },
+  handler: async (ctx, { proposalId, approve, recordSeen }): Promise<string | null> => await decideProposal(ctx, proposalId, approve, proposalKinds(), recordSeen),
 });

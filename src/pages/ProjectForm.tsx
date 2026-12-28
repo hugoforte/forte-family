@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { PROJECT_COLORS, type ProjectColor, type TaskShownTo } from "../../convex/lib/taskRules";
 import { LoadedCurrent, SaveProblem } from "../design/changedSince";
+import { NamesLost, useMembers } from "../design/familyNames";
 import { NoConnection } from "../design/healthUi";
 import { ProjectDot } from "../design/tasksUi";
 import { userMessage } from "../lib/errors";
@@ -32,7 +33,7 @@ export function ProjectForm({ viewer, live, asksToAdd = false, onDone }: Props) 
   const { form: open, unsaved, change, makeNew, load, close } = useOpenProject();
   const form = open!;
   const { opened, typed, saving, error } = form;
-  const members = useQuery(api.members.list, {});
+  const { members, isLost } = useMembers();
   const add = useMutation(api.projects.add);
   const edit = useMutation(api.projects.change);
   const start = useMutation(api.projectTemplates.start);
@@ -75,9 +76,10 @@ export function ProjectForm({ viewer, live, asksToAdd = false, onDone }: Props) 
   // see it.
   const count = current ? current.openCount + current.doneCount : 0;
   const tasks = current ? [...current.tasks, ...current.done] : [];
-  const waitsForStart = isFrom && (!templates || !members);
-  const waitsForQuestion = isShownAnew && (!members || (tasks.length < count && !(live instanceof Error)));
-  const waits = waitsForStart || waitsForQuestion;
+  const waitsForStart = isFrom && !templates;
+  const waitsForQuestion = isShownAnew && tasks.length < count && !(live instanceof Error);
+  const waits = ((isFrom || isShownAnew) && !members && !isLost) || waitsForStart || waitsForQuestion;
+  const isStuck = isLost && (isFrom || isShownAnew);
 
   // What is asked first: the Project takes its Tasks along when others see it.
   function agree(): boolean {
@@ -92,7 +94,7 @@ export function ProjectForm({ viewer, live, asksToAdd = false, onDone }: Props) 
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (saving || waits) return;
+    if (saving || waits || isStuck) return;
     try {
       if (!agree()) return;
       // A press that was sent before is sent again also without its template: only the
@@ -173,6 +175,7 @@ export function ProjectForm({ viewer, live, asksToAdd = false, onDone }: Props) 
             Whoever sees the Project sees every Task in it.{choices.length < all.length && " Not everyone sees this template, so the Project starts with nobody who does not."}
           </p>
         )}
+        {isStuck && <NamesLost stops={isFrom ? "So a Project cannot start from a template now." : "So you cannot change who sees this Project now."} />}
         {!isFrom && <LineFields legend="Sections (optional)" one="section" value={typed.sections} onChange={(sections) => type({ sections })} disabled={saving} canMove />}
         {losesSection && <p className="meta">The Tasks of a section that you remove stay in the Project.</p>}
         {gone ? (
@@ -198,7 +201,7 @@ export function ProjectForm({ viewer, live, asksToAdd = false, onDone }: Props) 
         )}
         <NoConnection saving={saving} />
         <div className="btn-row">
-          {!gone && <SubmitButton saving={saving} waits={waits}>{asks ? "Send to a Parent" : opened ? "Save" : "Add"}</SubmitButton>}
+          {!gone && <SubmitButton saving={saving} waits={waits} disabled={isStuck}>{asks ? "Send to a Parent" : opened ? "Save" : "Add"}</SubmitButton>}
           <button type="button" disabled={saving} onClick={cancel} className="btn btn-secondary btn-lg">
             Cancel
           </button>

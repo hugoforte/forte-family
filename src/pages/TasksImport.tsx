@@ -7,6 +7,7 @@ import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { MAX_IN_PROJECT, MAX_OPEN_IN_PROJECT, MAX_OPEN_TASKS, MAX_TASK_TITLE, type TaskShownTo } from "../../convex/lib/taskRules";
 import { PageMessage } from "../design/changedSince";
+import { NamesLost, useMembers } from "../design/familyNames";
 import { NoConnection } from "../design/healthUi";
 import { ShowErrorMessage, ShowNothingOnError, useNow } from "../design/notices";
 import { TasksNav } from "../design/tasksUi";
@@ -122,7 +123,7 @@ const PROJECTS: RequestForQueries = { projects: { query: api.projects.list, args
 function PasteForm({ viewer }: { viewer: Doc<"members"> }) {
   const { pasted, type, bringIn } = useOpenPaste();
   const { text, keepMarks, again, projectId, sectionId, shownTo } = pasted;
-  const members = useQuery(api.members.list, {});
+  const { members, isLost } = useMembers();
   // Not useQuery, which throws: what was pasted stays in sight when one fails.
   const list = useQueries(PROJECTS).projects as FunctionReturnType<typeof api.projects.list> | Error | undefined;
   const projects: ProjectRow[] = list && !(list instanceof Error) ? list.projects : [];
@@ -138,18 +139,19 @@ function PasteForm({ viewer }: { viewer: Doc<"members"> }) {
   const choice = useMemo(() => choose(read.lines, known ?? { titles: [], room: Infinity }, again), [read, known, again]);
   const tasks = tasksText(choice.comes.length);
   // How many come in is known once it is known what is there.
-  const waits = text.trim() !== "" && (there === undefined || members === undefined || (isProjectGone && list === undefined));
+  const waits = text.trim() !== "" && (there === undefined || (!members && !isLost) || (isProjectGone && list === undefined));
   const will = project ?? { ownerId: viewer._id, ownerRole: viewer.role, shownTo };
+  const isStuck = isLost && !isProjectGone && (will.shownTo !== "owner" || will.ownerId !== viewer._id);
   const seenBy = project ? seenText({ shownTo: project.shownTo, project }, viewer) : seenText({ owner: viewer, shownTo }, viewer);
 
   function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    if (waits || !members || choice.comes.length === 0) return;
+    if (waits || isStuck || choice.comes.length === 0) return;
     if (isProjectGone) return setError(list instanceof Error ? "The Projects could not load. Try again in a moment" : "You can no longer put them in that Project. Pick another one");
     if (!known) return setError("What is there already could not load. Try again in a moment");
-    // Until now nobody but the caller sees them.
-    const question = askBeforeShowing(members, choice.comes.length === 1 ? "this Task" : `these ${tasks}`, { ownerId: viewer._id, ownerRole: viewer.role, shownTo: "owner" }, will);
+    // Until now nobody but the caller sees them, and without the names that stays so.
+    const question = members ? askBeforeShowing(members, choice.comes.length === 1 ? "this Task" : `these ${tasks}`, { ownerId: viewer._id, ownerRole: viewer.role, shownTo: "owner" }, will) : null;
     if (question !== null && !window.confirm(question)) return;
     bringIn(
       choice.comes.map(({ title }) => title),
@@ -220,10 +222,11 @@ function PasteForm({ viewer }: { viewer: Doc<"members"> }) {
           <ShortList label="What comes in" rows={choice.comes.map((line) => ({ key: line.number, title: line.title, meta: takenText(line) }))} />
         </div>
       )}
+      {isStuck && <NamesLost stops="So nobody else can see these Tasks from the start." />}
       {error && <p role="alert" className="form-msg alert-msg">{error}</p>}
       <NoConnection />
       {/* It says how many, so that a wrong list is noticed here too. */}
-      <SubmitButton waits={waits} disabled={choice.comes.length === 0}>Bring in{choice.comes.length > 0 && ` ${tasks}`}</SubmitButton>
+      <SubmitButton waits={waits} disabled={isStuck || choice.comes.length === 0}>Bring in{choice.comes.length > 0 && ` ${tasks}`}</SubmitButton>
     </form>
   );
 }

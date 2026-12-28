@@ -40,8 +40,12 @@ test("a Child marks a Chore done, a Parent confirms it, and the Child earns its 
   await expectPhoneLayout(child);
 
   const waiting = parent.getByRole("list", { name: "Waiting for a Parent" }).getByRole("listitem").filter({ hasText: title });
-  await waiting.getByRole("button", { name: "Confirm" }).click();
-  await expect(parent.getByRole("status").filter({ hasText: "earned" })).toHaveText("Sam Example earned 3 Points.");
+  await waiting.getByRole("button", { name: "Confirm" }).press("Enter");
+  const earned = parent.getByRole("status").filter({ hasText: "earned" });
+  await expect(earned).toHaveText("Sam Example earned 3 Points.");
+  // The keyboard goes on from where the Chore stood.
+  await expect(earned).toBeFocused();
+  await expect(waiting).toHaveCount(0);
 
   await expect.poll(() => pointsOf(child)).toBe(before + 3);
   await expect(child.getByRole("list", { name: "Confirmed lately" }).getByText(title).first()).toBeVisible();
@@ -67,14 +71,16 @@ test("a Child buys a Reward with Points they earned, and a Parent gives it", asy
   const stamp = Date.now();
   const chore = `Tidy the shoes ${stamp}`;
   const reward = `Ice cream ${stamp}`;
+  // What came of a press on it stands in the list too, and names it.
+  const rowOf = (page: Page, list: string) => page.getByRole("list", { name: list }).getByRole("listitem").filter({ hasText: reward, has: page.getByRole("button") });
   cleanUps.push(async () => {
     await parent.goto("/chores/rewards");
     // The lists have loaded once the form below them shows.
     await expect(parent.getByRole("form", { name: "Add a Reward" })).toBeVisible();
-    const waiting = parent.getByRole("list", { name: "Waiting for a Parent" }).getByRole("listitem").filter({ hasText: reward });
+    const waiting = rowOf(parent, "Waiting for a Parent");
     if (await waiting.count()) await waiting.getByRole("button", { name: "Refund" }).click();
     await expect(waiting).toHaveCount(0);
-    const left = parent.getByRole("list", { name: "Rewards" }).getByRole("listitem").filter({ hasText: reward });
+    const left = rowOf(parent, "Rewards");
     if (await left.count()) await left.getByRole("button", { name: "Delete" }).click();
     await expect(left).toHaveCount(0);
   });
@@ -104,7 +110,7 @@ test("a Child buys a Reward with Points they earned, and a Parent gives it", asy
 
   await child.goto("/chores/rewards");
   const before = await pointsOf(child);
-  const row = child.getByRole("list", { name: "Rewards" }).getByRole("listitem").filter({ hasText: reward });
+  const row = rowOf(child, "Rewards");
   await expect(row).toContainText("1 Point · SEK 0.50 Allowance");
   await row.getByRole("button", { name: "Buy" }).click();
   await expect(child.getByRole("status").filter({ hasText: "bought" })).toHaveText(`You bought ${reward}. A Parent gives it to you.`);
@@ -112,9 +118,11 @@ test("a Child buys a Reward with Points they earned, and a Parent gives it", asy
   await expect(child.getByRole("list", { name: "Points history" }).getByText(`Bought ${reward}`)).toBeVisible();
   await expectPhoneLayout(child);
 
-  const waiting = parent.getByRole("list", { name: "Waiting for a Parent" }).getByRole("listitem").filter({ hasText: reward });
-  await waiting.getByRole("button", { name: "Give" }).click();
-  await expect(parent.getByRole("status").filter({ hasText: "was given" })).toHaveText(`${reward} was given.`);
+  await rowOf(parent, "Waiting for a Parent").getByRole("button", { name: "Give" }).press("Enter");
+  const given = parent.getByRole("status").filter({ hasText: "was given" });
+  await expect(given).toHaveText(`${reward} was given.`);
+  await expect(given).toBeFocused();
+  await expectPhoneLayout(parent);
   await expect(child.getByRole("list", { name: "Given or refunded lately" }).getByText(reward)).toBeVisible();
 });
 
@@ -123,7 +131,8 @@ test("a Chore changed in another browser is not overwritten, and its form loads 
   const other = await signedIn("parent");
   const stamp = String(Date.now());
   const title = `Water the plants ${stamp}`;
-  const choreOn = (page: Page) => page.getByRole("list", { name: "To do" }).getByRole("listitem").filter({ hasText: stamp });
+  // The row, and not what came of a press on it, which names it too.
+  const choreOn = (page: Page) => page.getByRole("list", { name: "To do" }).getByRole("listitem").filter({ hasText: stamp, has: page.getByRole("button") });
   cleanUps.push(async () => {
     await parent.goto("/chores");
     // The list has loaded once the form below it shows.
@@ -193,8 +202,10 @@ test("a Child's new Chore waits as a Proposal for a Parent", async ({ signedIn }
   const text = (await proposal.getByRole("paragraph").last().boundingBox())!;
   const decide = (await proposal.getByRole("button", { name: "Decline" }).boundingBox())!;
   expect(decide.y - (text.y + text.height)).toBeLessThanOrEqual(16);
-  await proposal.getByRole("button", { name: "Decline" }).click();
+  await proposal.getByRole("button", { name: "Decline" }).press("Enter");
   await expect(proposal).toHaveCount(0);
+  // The keyboard goes on from where the Proposal stood.
+  await expect(parent.getByRole("status").filter({ hasText: "Declined." })).toBeFocused();
 });
 
 test("the address of an Event on the Parents' calendar opens nothing for a Child", async ({ signedIn }) => {
@@ -870,6 +881,68 @@ test("two Members put the same thing on the Shopping List, which has it once, an
   for (const page of [parent, child]) await expect(row(page)).toHaveCount(0, { timeout: 20_000 });
 });
 
+test("a Child ticks an Item in the shop on a bad line while a Parent asks for it again, and one press got it", async ({ signedIn }) => {
+  const parent = await signedIn("parent");
+  const child = await signedIn("child");
+  const { held, hold, letThrough } = await holdChanges(child, "shopping");
+  letThrough();
+  const name = `Cashews ${Date.now()}`;
+  const box = (page: Page) => page.getByRole("checkbox", { name: `Got: ${name}` });
+  const row = (page: Page) => page.getByRole("list", { name: "To buy" }).getByRole("listitem").filter({ hasText: name });
+  const ask = async () => {
+    await parent.getByRole("textbox", { name: "Add an Item" }).fill(name);
+    await parent.keyboard.press("Enter");
+  };
+  for (const page of [parent, child]) {
+    await page.goto("/food/shopping");
+    await expect(page.getByRole("checkbox", { name: "Got: Oranges" })).toBeVisible();
+  }
+  await ask();
+  await expect(box(child)).toBeVisible();
+
+  hold();
+  await tick(box(child));
+  await expect(row(child)).toContainText("not sent yet");
+  expect(held).toEqual(["shopping:tick"]);
+  await ask();
+  await expect(parent.getByRole("status").filter({ hasText: `“${name}” is on the list already.` })).toBeVisible();
+  letThrough();
+  await expect(row(parent)).toContainText("Got by Sam Example");
+  await expect(child.getByRole("alert")).toHaveCount(0);
+  for (const page of [parent, child]) await expect(row(page)).toHaveCount(0, { timeout: 20_000 });
+});
+
+test("a Parent takes a pasted list back, and what a Child asked for since stays on the Shopping List", async ({ signedIn }) => {
+  const parent = await signedIn("parent");
+  const child = await signedIn("child");
+  const run = Date.now();
+  const [asked, other, own] = [`walnuts ${run}`, `raisins ${run}`, `almonds ${run}`];
+  const box = (page: Page, name: string) => page.getByRole("checkbox", { name: `Got: ${name}` });
+  const list = (page: Page) => page.getByRole("textbox", { name: "Your list, one Item a line" });
+  await parent.goto("/food/paste");
+  await list(parent).fill(`${asked}\n${other}`);
+  await parent.getByRole("button", { name: "Put 2 Items on the list" }).click();
+  await expect(parent.getByRole("status").filter({ hasText: "2 Items came on the list." })).toBeVisible();
+
+  await child.goto("/food/paste");
+  await list(child).fill(`${own}\n${asked}`);
+  // The button has this name once the page knows that one of the two is there.
+  await child.getByRole("button", { name: "Put 1 Item on the list" }).click();
+  await expect(child.getByRole("status").filter({ hasText: "1 Item came on the list. 1 was there already." })).toBeVisible();
+
+  await parent.getByRole("button", { name: "Take them back" }).click();
+  await expect(parent.getByRole("status").filter({ hasText: "1 Item of your list is off the Shopping List again. Somebody got, changed or took off the other 1 since, or asked for it too." })).toBeVisible();
+  await child.getByRole("button", { name: "Take it back" }).click();
+  await expect(child.getByRole("status").filter({ hasText: "1 Item of your list is off the Shopping List again." })).toBeVisible();
+  await child.getByRole("link", { name: "Back to Shopping List" }).click();
+  await expect(box(child, "Oranges")).toBeVisible();
+  for (const name of [other, own]) await expect(box(child, name)).toHaveCount(0);
+  await expect(box(child, asked)).toBeVisible();
+  // It leaves the list for the next run.
+  await tick(box(child, asked));
+  await expect(box(child, asked)).toHaveCount(0, { timeout: 20_000 });
+});
+
 test("what a Parent adds and puts in another Aisle moves no row for a Child who is changing an Item", async ({ signedIn }) => {
   const parent = await signedIn("parent");
   const child = await signedIn("child");
@@ -1055,6 +1128,42 @@ test("a Child reads who can read their Note before they write it, and what a Chi
   await parent.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(child.getByRole("alert").filter({ hasText: "There is no such Note, or you may not open it" })).toBeVisible();
   await expect(parent.getByRole("status").filter({ hasText: "Deleted. You can undo it here for 10 minutes." })).toBeVisible();
+});
+
+test("a dinner that a Child asked for too stays when the Parent who planned it takes that back", async ({ signedIn }) => {
+  const parent = await signedIn("parent");
+  const other = await signedIn("parent");
+  const child = await signedIn("child");
+  const stew = `Barley stew ${Date.now()}`;
+  // A day that no other test plans.
+  const address = `/food/plan/${inDays(45)}/dinner`;
+  const field = (page: Page) => page.getByRole("textbox", { name: "A Recipe, or your own words" });
+  cleanUps.push(async () => {
+    await other.goto(address);
+    const takeOff = other.getByRole("button", { name: "Take it off the plan" });
+    await expect(field(other).or(takeOff)).toBeVisible();
+    if (!(await takeOff.isVisible())) return;
+    await takeOff.click();
+    await expect(other.getByRole("status").filter({ hasText: "is off the plan" })).toBeVisible();
+  });
+  await child.goto(address);
+  await field(child).fill(stew);
+  await child.keyboard.press("Enter");
+  await expect(child.getByRole("status").filter({ hasText: "waits for a Parent's yes, as a Proposal." })).toBeVisible();
+
+  await parent.goto(address);
+  await field(parent).fill(stew);
+  await parent.keyboard.press("Enter");
+  await expect(parent.getByRole("button", { name: "Undo" })).toBeVisible();
+  // The yes comes on another device, and the first one still offers its Undo.
+  await other.goto("/proposals");
+  await other.getByRole("listitem").filter({ hasText: `Plan ${stew} for dinner` }).getByRole("button", { name: "Approve" }).click();
+  await expect(other.getByRole("status").filter({ hasText: "Approved." })).toBeVisible();
+
+  await parent.getByRole("button", { name: "Undo" }).click();
+  await expect(parent.getByRole("alert").filter({ hasText: "That is not taken back. This Meal changed since, or somebody else wants it too." })).toBeVisible();
+  await child.goto(address);
+  await expect(child.getByRole("heading", { level: 2, name: stew })).toBeVisible();
 });
 
 test("a Child's Wish is the first thing a Parent can plan, and two who plan the same dinner overwrite nothing", async ({ signedIn }) => {

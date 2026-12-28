@@ -576,6 +576,7 @@ describe("the form", () => {
     refresh();
     expect([field("Title").value, field("Text").value]).toEqual(["A kite for Mia", "The red one"]);
     expect(alerts()).toEqual(["Who can read it could not load."]);
+    expect(seenBy()).toHaveAccessibleDescription("Who can read it could not load.");
     // The words themselves can be saved, as whom it is shown to is not another choice.
     await save();
     expect(calls(opener === "Change" ? "change" : "add")).toEqual([expect.objectContaining({ title: "A kite for Mia", text: "The red one" })]);
@@ -590,6 +591,7 @@ describe("the form", () => {
     choose("everyone");
     await save();
     expect([calls("change"), asked]).toEqual([[], []]);
+    expect(button("Save")).toBeInTheDocument();
     expect(alerts().join()).toMatch(/So you cannot change who sees this Note now\. What you wrote is still here\. Try again in a moment\./);
     kept.answers = {};
     refresh();

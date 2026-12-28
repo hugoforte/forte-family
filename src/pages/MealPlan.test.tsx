@@ -8,9 +8,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_MEAL_WORDS } from "../../convex/lib/mealRules";
 import App from "../App";
 import { leftBehind } from "../test/leftBehind";
-import { day, kitchen, meal, mealElsewhere, planElsewhere, recipeDeletedElsewhere, recipeMeal, startKitchen } from "../test/mealBackend";
+import { day, kitchen, meal, mealElsewhere, planElsewhere, recipeDeletedElsewhere, recipeMeal, startKitchen, wantedBy } from "../test/mealBackend";
 import { holdLine, recipe, recipeElsewhere, refresh, shop } from "../test/shoppingBackend";
-import { dana, theo } from "../test/taskBackend";
+import { dana, kim, theo } from "../test/taskBackend";
 
 const signOut = vi.hoisted(() => vi.fn());
 vi.mock("convex/react", async () => (await import("../test/shoppingBackend")).convexReact);
@@ -467,6 +467,19 @@ describe("one Meal", () => {
     expect(has("Undo")).toBe(false);
   });
 
+  it.each([
+    ["planned it from another phone", () => wantedBy(kim, "plan", { day: day(THU), slot: "dinner", food: { kind: "recipe", recipeId: "waffles" } })],
+    ["chose it for the Meal that is there", () => wantedBy(kim, "change", { mealId: kitchen.meals.at(-1)!._id, version: 1, food: { kind: "words", words: "Waffles" } })],
+  ])("stays when whoever planned it takes it back after somebody else %s too", async (_, want) => {
+    show(`/food/plan/${THU}/dinner`);
+    await choose("Waffles");
+    act(want);
+    expect([week(0)[3], has("Undo")]).toEqual(["Waffles", true]);
+    await press("Undo");
+    expect(week(0)[3]).toBe("Waffles");
+    expect(alerts()).toEqual(["That is not taken back. This Meal changed since, or somebody else wants it too. Look at it again"]);
+  });
+
   it("is a breakfast or a lunch as well", async () => {
     show(`/food/plan/${THU}/dinner`);
     await follow("Breakfast");
@@ -531,7 +544,7 @@ describe("one Meal", () => {
     act(() => mealElsewhere("fri", { kind: "words", words: "Curry", recipeId: undefined }));
     expect(week(0)[4]).toBe("Curry Dana, Kim · For 5");
     await go();
-    expect(alerts()).toEqual(["Pasta with peas is still on the plan: dinner on Friday, January 8. This Meal changed since. Look at it again"]);
+    expect(alerts()).toEqual(["Pasta with peas is still on the plan: dinner on Friday, January 8. This Meal changed since, or somebody else wants it too. Look at it again"]);
     expect(planned()).toContain("01-08 dinner Curry");
   });
 
