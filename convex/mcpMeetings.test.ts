@@ -347,6 +347,35 @@ describe("an Agent that ran wild", () => {
     expect(await lines(f)).toEqual(before);
   });
 
+  it("leaves the words that its Member wrote over those of the Agent, however new the list is", async () => {
+    const f = await family();
+    for (const text of ["wild", "changed"]) await use(f, CHILD, { text });
+    const { key, version } = (await agenda(f, "sam")).open.find(({ text }) => text === "changed")!;
+    await f.as.sam.mutation(api.meetings.change, { key, version: version!, text: "By hand", shownTo: "everyone" });
+    for (const who of ["pat", "sam"] as const) await clear(f, who, (await agenda(f, who)).open);
+    expect(await open(f)).toEqual(["By hand"]);
+  });
+
+  it("has at most as many there as a Member, for months: the oldest goes, and nothing that a person wrote", async () => {
+    const f = await family();
+    await f.as.sam.mutation(api.meetings.add, { text: "By hand", shownTo: "everyone" });
+    await use(f, PARENT, { text: "of Pat's Agent" });
+    await use(f, CHILD, { text: "changed" });
+    const { key, version } = (await agenda(f, "sam")).open.find(({ text }) => text === "changed")!;
+    await f.as.sam.mutation(api.meetings.change, { key, version: version!, text: "By hand too", shownTo: "everyone" });
+    for (let i = 0; i < MAX_OPEN_OF_ONE + 5; i++) {
+      vi.setSystemTime(Date.now() + OF_AGENT_MS / 10);
+      expect(await use(f, CHILD, { text: `wild ${i}` })).toEqual(ADDED);
+    }
+    const wild = Array.from({ length: MAX_OPEN_OF_ONE }, (_, i) => `wild ${i + 5}`);
+    expect(await open(f)).toEqual(["By hand", "By hand too", "of Pat's Agent", ...wild].sort());
+    // One that is there already takes no place.
+    await use(f, CHILD, { text: "wild 20" });
+    expect(await open(f)).toHaveLength(MAX_OPEN_OF_ONE + 3);
+    // Nobody reads that a Parent did it.
+    expect([(await agenda(f, "sam")).takenOff, await lines(f)]).toEqual([undefined, []]);
+  });
+
   it("is not cleaned up after by who may only suggest", async () => {
     const f = await family();
     await use(f, CHILD);
@@ -412,6 +441,7 @@ describe("what an Agent put there, at the table", () => {
     await f.as.pat.mutation(api.members.remove, { memberId: f.ids.sam });
     expect((await rows(f)).map(({ text, addedBy }) => [text, addedBy])).toEqual([["Pick a movie", undefined]]);
     expect([await waiting(f), await counted(f)]).toEqual([[], []]);
+    expect(await everything(f)).not.toContain("Not yet");
     // A Parent takes it off with the others.
     await clear(f, "pat", (await agenda(f, "pat")).open);
     expect(await rows(f)).toEqual([]);
@@ -491,6 +521,18 @@ describe("an Agent learns nothing of the agenda or of a Meeting", () => {
     expect([...all].sort()).toEqual(
       [ADDED, PROPOSED, "refused: No Access to Meetings", "refused: Access to Meetings is See: no changes", `refused: ${NOT_KNOWN}`, "refused: Write what you want to talk about", "refused: That is too long: at most 500 characters"].map(inWords).sort(),
     );
+  });
+
+  // An Agent can count how many calls fit into a day, and so what one takes of its budget.
+  it.each(["act", "suggest"] as const)("at %s: a call takes as much of the daily budget however much is there", async (level) => {
+    const taken = async (f: Family, text: string) => {
+      const bytes = async () => await f.t.run(async (ctx) => (await ctx.db.query("agentUse").collect()).reduce((sum, row) => sum + row.bytes, 0));
+      const before = await bytes();
+      await use(f, CHILD, { text });
+      return (await bytes()) - before;
+    };
+    const [with_, without] = [await busy(level), await quiet(level)];
+    for (const text of ["Pick a movie", "Secret matter", "Pick a movie"]) expect([text, await taken(with_, text)]).toEqual([text, await taken(without, text)]);
   });
 
   // What became of its own Items is not told either.

@@ -108,7 +108,8 @@ export const run = internalMutation({
       }
     }
     // A change counts twice, because an open page reads about the same rows again then.
-    await endCall(ctx, memberId, turn, (await bytesOf(ctx)) * ("reads" in tool ? 1 : 2));
+    const took = (await bytesOf(ctx)) * ("reads" in tool ? 1 : 2);
+    await endCall(ctx, memberId, turn, "answer" in ran ? (tool.countsFor ?? took) : took);
     return ran;
   },
 });

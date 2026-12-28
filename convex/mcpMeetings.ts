@@ -5,7 +5,8 @@
 //
 // It answers one of the two texts below, whatever is on the agenda and whether or not a
 // Meeting is under way. An answer that depends on more than what the same Agent sent would
-// tell it something of the Family. mcpMeetings.test.ts has all that it can say.
+// tell it something of the Family, and so would what it takes of the daily budget: that is the
+// same for each call. mcpMeetings.test.ts has all that it can say.
 //
 // Nothing here goes to a log. So the function declares no `returns`, and gets the arguments
 // as one text: Convex logs what a validator refuses.
@@ -50,6 +51,8 @@ export const MEETING_TOOLS: readonly AgentTool[] = [
     area: "meetings",
     isStrict: true,
     notKnown: "This tool takes the text and nothing else, so it did nothing. What it puts on the agenda is for every Member of the Family. What the Parents alone should read first, a person writes in the app",
+    // More than nearly every call takes, and little of a day: 20 of them are a twelfth.
+    countsFor: 50_000,
     changes: internal.mcpMeetings.addAgendaItem,
   },
 ];

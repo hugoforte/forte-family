@@ -19,6 +19,7 @@ import { PROPOSAL_ANSWERED, type Change, type Decision } from "./accessRules";
 import { recordChangeIn } from "./activity";
 import {
   daysAhead,
+  isAsSent,
   isForEveryone,
   isOfAgent,
   isTheirs,
@@ -139,7 +140,7 @@ const ofMember = async (ctx: QueryCtx, memberId: Id<"members">, status: string):
   await ctx.db
     .query("agendaItems")
     .withIndex("by_addedBy_status", (q) => q.eq("addedBy", memberId).eq("status", status))
-    // Theirs and those of their Agent, as many as it brings in a year.
+    // Theirs and those of their Agent, and more than both may have.
     .take(1000);
 
 const allOfParents = async (ctx: QueryCtx): Promise<Row[]> =>
@@ -391,8 +392,13 @@ const agentAdd: ProposalKind<AgentAdd> = {
   summarize: () => "Put something on the agenda of the Family Meeting",
   apply: async (ctx, { text }, caller) => {
     const member = agentsMember(caller);
-    const isThere = (await ofMember(ctx, member._id, "open")).some((row) => isOfAgent(row) && isForEveryone(row) && row.text === text);
-    if (!isThere) await insertItem(ctx, member, { text, shownTo: "everyone" }, true);
+    const there = (await ofMember(ctx, member._id, "open")).filter((row) => isOfAgent(row) && isForEveryone(row));
+    if (there.some((row) => row.text === text)) return;
+    // An agenda that nobody clears would fill up with what Agents put there, and a page shows only
+    // so much. So the oldest make room, which the Agent is not told, and none that a person changed.
+    const asSent = there.filter(isAsSent);
+    for (const { _id } of asSent.slice(0, Math.max(0, asSent.length + 1 - MAX_OPEN_OF_ONE))) await ctx.db.delete("agendaItems", _id);
+    await insertItem(ctx, member, { text, shownTo: "everyone" }, true);
   },
 };
 
@@ -439,7 +445,8 @@ async function countForAgent(ctx: MutationCtx, memberId: Id<"members">): Promise
 
 // What Agents put on the agenda goes in one go, once one ran wild: all of it for a Parent, and
 // for anybody else what their own Agent put there. Whoever presses sent what they saw. What
-// changed since stays, and so does what is no longer open to everyone.
+// changed since stays, and so does what is no longer open to everyone, and what the Member
+// wrote over the words of the Agent.
 export type ClearAgents = { items: TakeOffAgendaItem[] };
 export async function clearAgents(ctx: MutationCtx, caller: Caller, raw: unknown): Promise<{ status: "applied" }> {
   const viewer = await viewerWith(ctx, caller, "doOwn");

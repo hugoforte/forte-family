@@ -46,6 +46,9 @@ export function parseAgendaItem(raw: unknown): AgendaFields {
 const OF_AGENT = "-agent";
 export const newKey = (isAgent = false): string => Math.random().toString(36).slice(2, 12) + (isAgent ? OF_AGENT : "");
 export const isOfAgent = ({ key }: { key: string }): boolean => key.endsWith(OF_AGENT);
+// Whether it still says what the Agent sent. Once its Member wrote over it, the words are those
+// of a person, and nobody else deletes them.
+export const isAsSent = (item: { key: string; version?: number }): boolean => isOfAgent(item) && item.version === 1;
 
 // How much the Agent of one Member puts there in so long: more than a Family talks about.
 export const MAX_OF_AGENT = 20;
@@ -93,7 +96,7 @@ export function mayDo(viewer: Viewer, item: AgendaItem): Deed[] {
 // Whether somebody takes this one off together with all that Agents put there: a Parent, and
 // the Member whose Agent it was. `may` is what mayDo says, and only those two may say of one
 // that is open to everyone that it was talked about.
-export const mayClear = (item: { key: string }, may: readonly Deed[]): boolean => isOfAgent(item) && may.includes("talked");
+export const mayClear = (item: { key: string; version?: number }, may: readonly Deed[]): boolean => isAsSent(item) && may.includes("talked");
 
 export type AgendaMove = Exclude<Deed, "change" | "takeOff">;
 export type MoveItem = { key: string; version: number; deed: AgendaMove };

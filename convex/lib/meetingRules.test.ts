@@ -107,12 +107,12 @@ describe("what an Agent put on the agenda", () => {
   });
 
   it("is taken off with all others by a Parent and by its Member, as long as it is open to everyone", () => {
-    const clears = (who: Viewer, item: AgendaItem) => mayClear({ key: "a-agent" }, mayDo(who, item));
+    const clears = (who: Viewer, item: AgendaItem) => mayClear({ key: "a-agent", version: 1 }, mayDo(who, item));
     expect([pat, sam, robin].map((who) => clears(who, FOR_ALL))).toEqual([true, true, false]);
     for (const item of [FOR_PARENTS, APART, TALKED]) for (const who of [pat, sam, robin]) expect(clears(who, item)).toBe(false);
     for (const level of ["suggest", "see", "off"] as const) expect(clears({ ...sam, level }, FOR_ALL)).toBe(false);
-    // What a person wrote is never among them.
-    for (const who of [pat, sam]) expect(mayClear({ key: "a" }, mayDo(who, FOR_ALL))).toBe(false);
+    // What a person wrote is never among them, also over the words of an Agent.
+    for (const who of [pat, sam]) for (const item of [{ key: "a", version: 1 }, { key: "a-agent", version: 2 }, { key: "a-agent" }]) expect(mayClear(item, mayDo(who, FOR_ALL))).toBe(false);
   });
 });
 
