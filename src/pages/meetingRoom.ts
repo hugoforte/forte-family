@@ -59,6 +59,16 @@ export function meetingOf(state: unknown): string | undefined {
   const meeting = (state as { meeting?: unknown } | null | undefined)?.meeting;
   return typeof meeting === "string" && /^\/meetings(\/now|\/past\/\w+)?$/.test(meeting) ? meeting : undefined;
 }
+// The Meal Plan that was opened from a Meeting hands that on to a page of its own, and gets it
+// back from there: the way from a day is to the plan, and from the plan to the Meeting.
+export function throughPlan(state: unknown): { throughPlan?: string } {
+  const meeting = meetingOf(state);
+  return meeting === undefined ? {} : { throughPlan: meeting };
+}
+export function backToPlan(state: unknown): { meeting: string } | undefined {
+  const meeting = meetingOf({ meeting: (state as { throughPlan?: unknown } | null | undefined)?.throughPlan });
+  return meeting === undefined ? undefined : { meeting };
+}
 // Whoever planned a dinner from the page of the agenda finds the days open there again.
 export const SHOWS_WEEK = { showsWeek: true };
 export const showsWeek = (state: unknown): boolean => (state as { showsWeek?: unknown } | null | undefined)?.showsWeek === true;

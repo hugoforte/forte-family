@@ -27,12 +27,20 @@ export function PlanSaid({ onUndo, isAtTable = false }: { onUndo?: (place: MealP
     // At the top, with the days under it: at the bottom the bar of a Meeting would cover it.
     if (isAtTable) line.current?.scrollIntoView?.({ block: "start" });
   }, [news, isAtTable]);
+  // What a Child asked for has no news before the answer, so nothing brought them here yet.
+  const problems = useRef<HTMLDivElement>(null);
+  const newest = failures.at(-1)?.key;
+  useEffect(() => {
+    if (!isAtTable || newest === undefined) return;
+    const at = document.activeElement;
+    if (at === null || at === document.body || at === line.current) problems.current?.scrollIntoView?.({ block: "start" });
+  }, [newest, isAtTable]);
 
   return (
     <>
       {!isAtTable && <NoConnection saving={running.length > 0 && "No connection. What you did is sent as soon as there is one: keep this page open."} />}
       {failures.length > 0 && (
-        <div role="alert" className="form-msg alert-msg">
+        <div ref={problems} role="alert" className="form-msg alert-msg scroll-mt-4">
           {failures.map(({ key, text }) => (
             <p key={key}>{text}</p>
           ))}

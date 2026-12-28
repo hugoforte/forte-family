@@ -673,4 +673,12 @@ describe("a part", () => {
     expect((await callsOf(f, (ctx, caller) => readLate(ctx, caller, HERE))).length).toBeLessThan(60);
     expect((await callsOf(f, (ctx, caller) => readComing(ctx, caller, HERE))).length).toBeLessThan(60);
   });
+
+  it("reads the Meals and the Recipes of its days alone, of a year of dinners", async () => {
+    const f = await everybody();
+    for (let day = -200; day < 60; day++) await meal(f, { day: TODAY + day, kind: "recipe", words: undefined, recipeId: await recipe(f, `Dish ${day}`) });
+    const calls = await callsOf(f, (ctx, caller) => readMeals(ctx, caller, HERE));
+    expect(calls.filter((table) => table === "recipes")).toHaveLength(DAYS_AHEAD + 1);
+    expect(calls.length).toBeLessThan(15);
+  });
 });

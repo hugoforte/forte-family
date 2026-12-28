@@ -333,6 +333,66 @@ describe("a Child who asks", () => {
     show();
     expect(text()).not.toContain("Waffles");
   });
+
+  it("is brought to what did not come off, which stands far down on a phone", async () => {
+    const scrolled: unknown[] = [];
+    Element.prototype.scrollIntoView = function (how) {
+      scrolled.push(this.textContent, how);
+    };
+    show(mia);
+    shop.failure = new Error("The line went away");
+    await plan(/^Ask for a dinner on Tuesday/, "Waffles");
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+    expect(scrolled).toEqual([within(part()!).getByRole("alert").textContent, { block: "start" }]);
+    expect(scrolled[0]).toContain("“Waffles” is not planned for dinner on Tuesday, January 12.");
+  });
+});
+
+describe("the way through the Meal Plan", () => {
+  const back = () => document.querySelector(".back")!;
+
+  it("leads back to the Meeting, also after a day, another week and the list", async () => {
+    const router = show();
+    await follow("Open the Meal Plan");
+    await follow(/^Next week/);
+    await follow(/^Plan dinner on Tuesday, January 19/);
+    expect(back().textContent).toContain("Meal Plan");
+    // It goes back to the plan, and not over it.
+    await press("Leftovers");
+    expect(router.state.location.pathname).toBe("/food/plan");
+    await follow(/^Leftovers/);
+    await act(async () => void fireEvent.click(back()));
+    expect(router.state.location).toMatchObject({ pathname: "/food/plan" });
+    await follow("Back to today");
+    await follow("Add what we need to the list");
+    await act(async () => void fireEvent.click(back()));
+    await follow("Plan the week");
+    await act(async () => void fireEvent.click(back()));
+    expect(router.state.location.pathname).toBe("/food/plan");
+    expect(back().textContent).toBe("‹Back to Family Meeting");
+    await act(async () => void fireEvent.click(back()));
+    expect(router.state.location.pathname).toBe("/meetings/now");
+  });
+
+  it("leads to More for whoever did not come from a Meeting", async () => {
+    show(dana, "/food/plan");
+    await follow(/^Plan dinner on Tuesday/);
+    await act(async () => void fireEvent.click(back()));
+    expect(back()).toHaveAttribute("href", "/more");
+  });
+});
+
+describe("a sign-out", () => {
+  it("that asks about a dinner on its way goes back to the Meeting, and not to the Meal Plan with its names", async () => {
+    const router = show();
+    const go = food.holdLine(true);
+    await plan(/^Plan dinner on Tuesday/, "Waffles");
+    await press("Sign out");
+    expect(screen.getByText(/A change of the Meal Plan or of a Wish is not saved/)).toBeInTheDocument();
+    await press("Go back to it");
+    expect(router.state.location.pathname).toBe("/meetings/now");
+    await go();
+  });
 });
 
 describe("what one of them planned", () => {

@@ -21,7 +21,7 @@ import { SignInSetupWarning } from "./SignInSetupWarning";
 import { ThemeSync } from "./ThemeSync";
 import { WorkerWarning } from "./WorkerWarning";
 import type { Place } from "../pages/doseChanges";
-import { meetingOf, PARENTS_PATH, parentsPageOf } from "../pages/meetingRoom";
+import { backToPlan, meetingOf, PARENTS_PATH, parentsPageOf } from "../pages/meetingRoom";
 import { useUnsavedForms } from "../pages/openForms";
 import { UnsavedForms } from "../pages/UnsavedForms";
 
@@ -182,8 +182,9 @@ export function AppShell({ viewer, children }: { viewer: Doc<"members">; childre
       <div className="shell-page">
         <header className="topbar">
           {back ? (
-            // Back to the same Member's Health, whose id the pages of Health hand on.
-            <Link to={`${back.to}${OF_WEEKS.includes(back.to) ? weekSearch(state) : ""}`} state={back.to.startsWith("/health") ? state : back.state} replace={false} className="back">
+            // Back to the same Member's Health, whose id the pages of Health hand on, and to a
+            // Meal Plan that still leads to the Meeting it was opened from.
+            <Link to={`${back.to}${OF_WEEKS.includes(back.to) ? weekSearch(state) : ""}`} state={back.to.startsWith("/health") ? state : back.to === PLAN_PATH ? backToPlan(state) : back.state} replace={false} className="back">
               <span aria-hidden="true">‹</span>
               <span>
                 <span className="sr-only">Back to</span> {back.label}

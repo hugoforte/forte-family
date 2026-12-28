@@ -15,7 +15,7 @@ import { mealIn, pathOfMeal, PLAN_PATH, SLOT_NAMES, withOnItsWay, type Plan, typ
 import { deviceTimeZone, fromDateInput } from "../lib/time";
 import { fullDayName, weekSearch, weekStart } from "../lib/week";
 import { ChooseFood } from "./ChooseFood";
-import { meetingOf, SHOWS_WEEK } from "./meetingRoom";
+import { backToPlan, meetingOf, SHOWS_WEEK } from "./meetingRoom";
 import { NotFound } from "./NotFound";
 import { pathOfRecipe } from "./openRecipe";
 import { isSaved, usePlanChanges } from "./planChanges";
@@ -67,7 +67,7 @@ function Content({ place, viewer }: { place: MealPlace; viewer: Doc<"members"> }
   const meals = withOnItsWay(plan.meals, onItsWay);
   const meal = mealIn(meals, place);
   const meeting = meetingOf(state);
-  const done = () => void navigate(meeting ?? `${PLAN_PATH}${weekSearch(state)}`, { replace: true, state: meeting && SHOWS_WEEK });
+  const done = () => void navigate(meeting ?? `${PLAN_PATH}${weekSearch(state)}`, { replace: true, state: meeting ? SHOWS_WEEK : backToPlan(state) });
   const name = SLOT_NAMES[place.slot];
   const isAtTable = meeting !== undefined;
   if (meal) return <Planned key={meal._id ?? "new"} meal={meal} place={place} plan={plan} today={today} viewer={viewer} isAtTable={isAtTable} onDone={done} />;

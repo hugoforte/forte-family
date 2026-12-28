@@ -9,6 +9,7 @@ import { dinnerAfter, mealIn, nextDinner, openDinners, PLAN_LIST_PATH, PLAN_PATH
 import { deviceTimeZone, fromDateInput } from "../lib/time";
 import { fullDayName, WEEK_DAYS, weekSearch } from "../lib/week";
 import { ChooseFood } from "./ChooseFood";
+import { backToPlan } from "./meetingRoom";
 import { usePlanChanges, type NamedFood } from "./planChanges";
 import { PlanSaid } from "./PlanSaid";
 
@@ -124,12 +125,12 @@ function Content() {
           <p className="lede">
             {planned} of {last - start + 1} dinners are planned, from {fullDayName(start)} to {fullDayName(last)}.
           </p>
-          <Link to={`${PLAN_PATH}${weekSearch(state)}`} className="btn btn-primary btn-lg">
+          <Link to={`${PLAN_PATH}${weekSearch(state)}`} state={backToPlan(state)} className="btn btn-primary btn-lg">
             See the Meal Plan
           </Link>
           {/* Whoever plans may put Items on the list as well, for the two weeks from today. */}
           {meals.some(({ day: on, recipeId }) => recipeId !== undefined && on < today + PLAN_DAYS) && (
-            <Link to={PLAN_LIST_PATH} className="btn btn-secondary btn-lg">
+            <Link to={PLAN_LIST_PATH} state={state} className="btn btn-secondary btn-lg">
               Add what we need to the list
             </Link>
           )}

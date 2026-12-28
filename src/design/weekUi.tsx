@@ -1,16 +1,18 @@
 import { useRef } from "react";
 import { flushSync } from "react-dom";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { toDateInput } from "../lib/time";
 import { dayNumber, fullDayName, WEEK_DAYS, weekdayName, weekName, weekStart } from "../lib/week";
 
 // What the pages of a week share: the Calendar and the Meal Plan.
 
 // Which week it is, and the ways to the others: `page` is the address of the page. A
-// screen reader hears the new one when it changes, and the keyboard stays where it was.
+// screen reader hears the new one when it changes, and the keyboard stays where it was. The
+// way back from the page is the same in each week.
 export function WeekHead({ page, first, today }: { page: string; first: number; today: number }) {
   const name = useRef<HTMLHeadingElement>(null);
   const navigate = useNavigate();
+  const { state } = useLocation();
   const isThisWeek = first === weekStart(today);
   const addressOf = (monday: number) => `${page}?week=${toDateInput(monday)}`;
   return (
@@ -22,11 +24,12 @@ export function WeekHead({ page, first, today }: { page: string; first: number; 
       {!isThisWeek && (
         <Link
           to={page}
+          state={state}
           onClick={(e) => {
             if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
             // This link goes with the week it leaves, and the focus with it.
             e.preventDefault();
-            flushSync(() => void navigate(page));
+            flushSync(() => void navigate(page, { state }));
             name.current?.focus();
           }}
           className="btn btn-quiet week-today"
@@ -35,10 +38,10 @@ export function WeekHead({ page, first, today }: { page: string; first: number; 
         </Link>
       )}
       <nav aria-label="Weeks" className="week-moves">
-        <Link to={addressOf(first - WEEK_DAYS)} className="btn btn-secondary">
+        <Link to={addressOf(first - WEEK_DAYS)} state={state} className="btn btn-secondary">
           <span aria-hidden="true">‹</span> Last week
         </Link>
-        <Link to={addressOf(first + WEEK_DAYS)} className="btn btn-secondary">
+        <Link to={addressOf(first + WEEK_DAYS)} state={state} className="btn btn-secondary">
           Next week <span aria-hidden="true">›</span>
         </Link>
       </nav>

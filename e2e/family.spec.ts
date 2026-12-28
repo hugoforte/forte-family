@@ -538,6 +538,13 @@ test("a Family holds a Meeting on two phones: one leads, the other follows, both
   for (const meal of sentMeals) expect(Object.keys(meal).sort().join()).toBe("_id,day,hasRecipe,name,slot,version");
   await parent.getByRole("button", { name: "Undo" }).click();
   for (const page of [parent, child]) await expect(dinner(page)).not.toContainText(noodles);
+  // The way through the Meal Plan and a day of it leads back too.
+  await parent.getByRole("link", { name: "Open the Meal Plan" }).click();
+  await parent.getByRole("link", { name: /^Plan dinner on / }).last().click();
+  await parent.getByRole("link", { name: "Back to Meal Plan" }).click();
+  await expect(parent.getByRole("heading", { level: 1, name: "Meal Plan" })).toBeVisible();
+  await parent.getByRole("link", { name: "Back to Family Meeting" }).click();
+  await expect(at(parent)).toHaveText("The week ahead");
   // Its links lead back to the Meeting.
   await child.getByRole("link", { name: "Go to the Shopping List" }).click();
   await expect(child.getByRole("heading", { level: 1, name: "Shopping List" })).toBeVisible();

@@ -79,7 +79,7 @@ const atText = ({ day, slot }: MealPlace) => `${slot} on ${fullDayName(day)}`;
 const capital = (text: string) => text.replace(/^./, (c) => c.toUpperCase());
 const ASKED = "waits for a Parent's yes, as a Proposal.";
 // The pages of the Family Meeting that have the Meals of the next days.
-const AT_A_MEETING = [ROOMS.family.home.pathname, MEETING_NOW_PATH];
+export const AT_A_MEETING = [ROOMS.family.home.pathname, MEETING_NOW_PATH];
 // Nothing takes that off the list by itself: another Meal can need it too. Whether it is
 // there still, bought by now, or was at home all the time, this does not know.
 const listText = ({ isListed }: ShownMeal) => (isListed ? " This changes nothing on the Shopping List: look whether that still fits." : "");
