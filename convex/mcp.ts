@@ -144,6 +144,9 @@ const resourceUrl = () => `${publicOrigin()}/mcp`;
 const acceptedAudiences = () => [...new Set([resourceUrl(), `${env.CONVEX_SITE_URL}/mcp`])];
 const metadataUrl = () => `${env.CONVEX_SITE_URL}/.well-known/oauth-protected-resource/mcp`;
 
+// What a Member gives an AI client, or null where none can sign in.
+export const addressForClients = (): string | null => (authkitDomain() === null ? null : resourceUrl());
+
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), {
     status,

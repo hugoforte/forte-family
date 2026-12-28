@@ -27,6 +27,7 @@ const FOR_BOTH = [
   ["/notes", "Notes"],
   ["/proposals", "Proposals"],
   ["/theme", "Theme"],
+  ["/agent", "Your Agent"],
 ] as const;
 const PAGES = {
   parent: [

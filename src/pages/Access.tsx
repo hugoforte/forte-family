@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
@@ -11,6 +12,7 @@ import {
   type Area,
 } from "../../convex/lib/accessRules";
 import { useNow } from "../design/notices";
+import { agentIn } from "../lib/agentLink";
 import { userMessage } from "../lib/errors";
 import { namesText } from "../lib/sharing";
 import { clockText } from "../lib/time";
@@ -38,7 +40,9 @@ export function Access({ viewer }: { viewer: Doc<"members"> }) {
   const limitsMet = useQuery(api.access.limitsMet, viewer.role === "parent" ? {} : "skip");
   const now = useNow(JSON.stringify(limitsMet ?? ""));
   const set = useMutation(api.access.set);
-  const [selected, setSelected] = useState<string | null>(null);
+  const { state } = useLocation();
+  // From the page of the Parent's own Agent: that one is chosen.
+  const [selected, setSelected] = useState(() => (agentIn(state) === null ? null : `agent:${agentIn(state)}`));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<Area | null>(null);
 
@@ -97,6 +101,9 @@ export function Access({ viewer }: { viewer: Doc<"members"> }) {
               here.
             </p>
           </div>
+          <Link to="/agent" className="text-link">
+            Your Agent: what it can do, and how to connect it
+          </Link>
           <label className="field">
             <span>Whose Access</span>
             <select value={subjectKey(row.subject)} onChange={(e) => setSelected(e.target.value)} className="select">

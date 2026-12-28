@@ -26,6 +26,7 @@ export function More({ viewer }: { viewer: Doc<"members"> }) {
     { to: "/theme", icon: "palette", title: "Theme", about: theme ? THEMES[theme].name : "The Family's" },
     { to: "/notifications", icon: "bell", title: "Notifications", about: "On this device" },
     { to: "/training/connections", icon: "plug", title: "Connections", about: "Your outside services" },
+    { to: "/agent", icon: "agent", title: "Your Agent", about: isParent ? "What an AI assistant can do here" : "What it may do here" },
   ];
   return (
     <section className="page page-columns">

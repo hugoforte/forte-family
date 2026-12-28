@@ -96,7 +96,18 @@ Every tool that takes arguments describes them in its input schema. Each later s
 
 ## Connect a client
 
-Sign in to the Family's app once as the Member the client should act for, if that has not happened yet. Then add a custom connector, or remote MCP server, with the MCP URL. The client opens the Family's sign-in page; sign in as that Member. A Parent then sets that Member's Agent's Access on the Access page; until then `who_am_i` shows Off everywhere.
+The page "Your Agent", under More, has the steps for a Parent, with the address to copy. It calls a client an AI assistant.
+
+- **What it says of the Agent** comes from the backend's rules at that moment (`convex/yourAgent.ts`). Its sentences are in `convex/lib/agentTalk.ts`, one or more for each tool, and `convex/yourAgent.test.ts` fails for a tool that has none or a sentence that does not do what the page says.
+- **The names of a client's menus** are in `src/lib/assistants.ts`, with the month in which somebody read the help pages. They change without notice. Read the pages again now and then, and change that month with them.
+
+| Client | Read for the page | Tried with ForteFamily |
+|---|---|---|
+| Claude | [Its help page](https://support.claude.com/en/articles/11175166), December 2026 | Yes. The first tries failed after the sign-in page. To remove it and add it again worked, and nobody found out why |
+| ChatGPT | [Its help page](https://help.openai.com/en/articles/12584461), December 2026 | No. That page names only the plans Business, Enterprise and Edu, and only ChatGPT on the web |
+| Gemini | [Its help page](https://support.google.com/gemini/answer/17209137), December 2026 | No. Google offers it only in the US and in English, from 18 years on, with a personal account and with History on |
+
+For any other client: sign in to the Family's app once as the Member the client should act for, if that has not happened yet. Then add a custom connector, or remote MCP server, with the MCP URL. The client opens the Family's sign-in page; sign in as that Member. A Parent then sets that Member's Agent's Access on the Access page; until then `who_am_i` shows Off everywhere.
 
 ## Stop a client
 

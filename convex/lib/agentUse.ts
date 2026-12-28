@@ -91,6 +91,12 @@ const useOf = async (ctx: QueryCtx, memberId: Id<"members">) =>
     .withIndex("by_member", (q) => q.eq("memberId", memberId))
     .unique();
 
+// When the Agent last called a tool, to the minute, or null when nobody counted one.
+export async function lastUseOf(ctx: QueryCtx, memberId: Id<"members">): Promise<number | null> {
+  const row = await useOf(ctx, memberId);
+  return row && row.minute * MINUTE_MS;
+}
+
 // One row for each Member at most, so all of them are a few.
 export const allUses = async (ctx: QueryCtx): Promise<Use[]> => (await ctx.db.query("agentUse").collect()).map(({ _id, _creationTime, ...use }) => use);
 
