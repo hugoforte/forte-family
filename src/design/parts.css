@@ -541,8 +541,9 @@
   .card .lines > .item-row > .item-text { padding-left: 0; }
   .card .lines > .item-form { padding: 0.75rem 8px; }
   /* The form of a Task, under the line that it comes of. */
-  .item-row > .action-form { flex: 1 1 100%; min-width: 0; padding: 0.25rem 0 0.75rem min(1rem, 16px); }
+  .item-row > .action-form { flex: 1 1 100%; min-width: 0; padding: 0.25rem 4px 0.75rem min(1rem, 16px); }
   .card .lines > .item-row > .action-form { padding-left: 0; }
+  .action-form .seg button { padding: 0 min(0.75rem, 12px); }
   .action-link { display: flex; align-items: center; min-height: 2.75rem; min-width: 0; overflow-wrap: anywhere; color: var(--ff-accent); }
   .decision-mark { display: block; font-size: 0.8125rem; line-height: 1.125rem; color: var(--ff-accent); }
   .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
