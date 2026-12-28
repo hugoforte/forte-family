@@ -9,7 +9,7 @@ import { NoConnection } from "../design/healthUi";
 import { ProjectDot } from "../design/tasksUi";
 import { userMessage } from "../lib/errors";
 import { newKey } from "../lib/newKey";
-import { askBeforeShowing, COLOR_NAMES, inWords, leavingText, seenChoices, seenText, tasksText } from "../lib/tasks";
+import { askBeforeShowing, COLOR_NAMES, inWords, leavingText, seenChoices, seenText, sendTold, tasksText } from "../lib/tasks";
 import { LineFields } from "./LineFields";
 import { OtherForm, SubmitButton } from "./openForm";
 import { toldOf, useOpenProject, type Project, type TypedProject } from "./openProject";
@@ -109,13 +109,14 @@ export function ProjectForm({ viewer, live, asksToAdd = false, onDone }: Props) 
       change({ typed: { ...typed, key }, saving: true, error: null });
       // The version the form opened with, so a change made while it is open is
       // refused rather than overwritten; and the Tasks that the question was about.
-      const { status } = opened
-        ? await edit({ projectId: opened._id, version: opened.version, ...fields, ...(isShownAnew && current && { shownTo: typed.shownTo, ...toldOf(current) }) })
+      const saved = opened
+        ? await sendTold((told) => edit({ projectId: opened._id, version: opened.version, ...fields, ...(isShownAnew && current && { shownTo: typed.shownTo, ...toldOf(current) }), ...told }))
         : isFrom
           ? await start({ templateId: typed.templateId, version: template?.version ?? 1, key, name: fields.name, color: fields.color, shownTo })
           : await add({ ...fields, shownTo });
+      if (!saved) return change({ saving: false });
       close();
-      onDone(status === "proposed" ? "Sent to a Parent as a Proposal." : opened ? "Saved." : `“${fields.name}” was added.`);
+      onDone(saved.status === "proposed" ? "Sent to a Parent as a Proposal." : opened ? "Saved." : `“${fields.name}” was added.`);
     } catch (err) {
       if (!(err instanceof ConvexError)) console.error("A Project could not be saved");
       change({ saving: false, error: userMessage(err) });

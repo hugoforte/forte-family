@@ -3,6 +3,7 @@ import { ConvexError } from "convex/values";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
+import { CAME_OF_PARENTS } from "../../convex/lib/familyMeetingRules";
 import { leftBehind } from "../test/leftBehind";
 import { backend, dana, kim, project, refresh, startBackend, task, theo, type Stored } from "../test/taskBackend";
 import { UNDO_MS } from "./taskTicks";
@@ -687,6 +688,29 @@ describe("a Task and its Project", () => {
     await press("Save");
     expect(sent()).toMatchObject({ projectId: "shed", shownTo: "everyone" });
     expect(facts().Project).toBe(" Paint the shed");
+  });
+
+  it("asks when its words came of a Parents' Meeting, and keeps what was typed on a no", async () => {
+    startBackend([task("paint", "Buy green paint", { shownTo: "parents" })], PROJECTS);
+    await change();
+    type("Task", "Buy paint");
+    type("Who sees it", "everyone");
+    confirmed.mockReturnValueOnce(false);
+    backend.failure = new ConvexError(CAME_OF_PARENTS);
+    await press("Save");
+    expect(confirmed).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^Some of this came of a Parents' Meeting, .*a Child too\. Nothing says where it came from\./));
+    expect(backend.calls).toHaveLength(1);
+    expect(sent()).not.toHaveProperty("isTold");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(field("Task").value).toBe("Buy paint");
+    // The server refuses once, and takes the answer.
+    confirmed.mockImplementationOnce(() => {
+      backend.failure = null;
+      return true;
+    });
+    await press("Save");
+    await act(async () => {});
+    expect(sent()).toMatchObject({ title: "Buy paint", shownTo: "everyone", isTold: true });
   });
 
   it("asks before it goes out of the sight of others", async () => {
