@@ -464,11 +464,12 @@ describe("a press that is taken back", () => {
     expect(await listedOf(f)).toEqual(["new", "listed"]);
   });
 
-  it("takes off what nobody counts on: a list without Meals needs no Item to stay", async () => {
+  it("leaves what somebody asked for since with a list or a Recipe of their own, without Meals", async () => {
     const f = await family();
-    const { came, meals } = await bring(f, await shown(f, f.soup));
+    const { came, meals } = await bring(f, await shown(f, f.soup), [{ name: "Onions-word" }, { name: "Leeks-word" }]);
     await f.as.alex.mutation(api.shopping.bringIn, { items: [{ name: "Onions-word" }] });
-    expect(await f.as.pat.mutation(api.shopping.takeBack, { came, meals })).toMatchObject({ gone: 1, stays: 0 });
+    expect(await f.as.pat.mutation(api.shopping.takeBack, { came, meals })).toMatchObject({ gone: 1, stays: 1 });
+    expect(await onList(f)).toEqual(["Onions-word"]);
   });
 
   it("leaves a Meal alone that a later press put on the list", async () => {

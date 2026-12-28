@@ -10,7 +10,7 @@ import { choose, readLines, type Line } from "../lib/pastedLines";
 import { Arrived } from "./Arrived";
 import { SubmitButton } from "./openForm";
 import { linesText, Some, takenText } from "./pastedText";
-import { itemsText, SHOPPING_PASTE_PATH, useShoppingChanges, withoutTicked, type ShoppingList } from "./shoppingChanges";
+import { askedOf, itemsText, SHOPPING_PASTE_PATH, useShoppingChanges, withoutTicked, type ShoppingList } from "./shoppingChanges";
 import { ShortList } from "./ShortList";
 
 // A Member pastes a list, sees what comes of each line, puts all of it on the Shopping
@@ -47,10 +47,11 @@ function PasteForm({ list }: { list: ShoppingList | undefined }) {
   const help = useId();
   const read = useMemo(() => readLines(pasted, false, MAX_ITEM_NAME), [pasted]);
   const lines = useMemo(() => read.lines.map((line) => ({ ...line, ...splitAmount(line.title) })).map((line) => ({ ...line, whole: line.title, title: line.name })), [read]);
-  const { comes, gets, same, over } = useMemo(() => {
+  const { comes, gets, same, over, asked } = useMemo(() => {
     const open = withoutTicked(list?.open ?? [], held);
     const choice = choose(lines, { titles: open.map(({ name }) => name), room: list ? MAX_OPEN_ITEMS - open.length : Infinity }, false);
-    return { ...withAmounts(choice, open), over: choice.over };
+    const what = withAmounts(choice, open);
+    return { ...what, over: choice.over, asked: askedOf(open, what) };
   }, [lines, list, held]);
   const isTyped = pasted.trim() !== "";
   const waits = isTyped && list === undefined;
@@ -61,7 +62,7 @@ function PasteForm({ list }: { list: ShoppingList | undefined }) {
   function submit(e: FormEvent) {
     e.preventDefault();
     if (waits || isNothing) return;
-    bringIn([...comes, ...gets].map(({ name, amount }) => ({ name, ...(amount !== undefined && { amount }) })), over.length, SHOPPING_PASTE_PATH);
+    bringIn([...comes, ...gets].map(({ name, amount }) => ({ name, ...(amount !== undefined && { amount }) })), over.length, SHOPPING_PASTE_PATH, { asked });
   }
 
   return (

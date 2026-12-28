@@ -934,7 +934,7 @@ describe("what an Agent put there in one go", () => {
     show();
     expect(screen.getByText(PUT)).toBeVisible();
     await press("Take these 43 off");
-    expect(confirm).toHaveBeenCalledWith(`Take 43 Items of ${AGENT} off the Shopping List, for everyone? Also those that somebody changed since, or that Meals on the plan need.`);
+    expect(confirm).toHaveBeenCalledWith(`Take 43 Items of ${AGENT} off the Shopping List, for everyone? Also those that somebody changed or asked for since, or that Meals on the plan need.`);
     expect(calls("takeBack")).toEqual([]);
     const go = holdLine();
     await press("Take these 43 off");
@@ -943,7 +943,7 @@ describe("what an Agent put there in one go", () => {
     elsewhere((items) => items.map((one) => (one._id === "agent-7" ? { ...one, amount: "2", version: 9 } : one)));
     await go();
     expect(calls("takeBack")).toHaveLength(1);
-    expect(statuses()).toContain(`42 Items of ${AGENT} left the list. Somebody got, changed or took off the other 1 since.`);
+    expect(statuses()).toContain(`42 Items of ${AGENT} left the list. Somebody got, changed or took off the other 1 since, or asked for it too.`);
     expect(rows()).toHaveLength(5);
     expect(screen.queryByText(/on the list, /)).toBeNull();
   });

@@ -870,6 +870,37 @@ test("two Members put the same thing on the Shopping List, which has it once, an
   for (const page of [parent, child]) await expect(row(page)).toHaveCount(0, { timeout: 20_000 });
 });
 
+test("a Parent takes a pasted list back, and what a Child asked for since stays on the Shopping List", async ({ signedIn }) => {
+  const parent = await signedIn("parent");
+  const child = await signedIn("child");
+  const run = Date.now();
+  const [asked, other, own] = [`walnuts ${run}`, `raisins ${run}`, `almonds ${run}`];
+  const box = (page: Page, name: string) => page.getByRole("checkbox", { name: `Got: ${name}` });
+  const list = (page: Page) => page.getByRole("textbox", { name: "Your list, one Item a line" });
+  await parent.goto("/food/paste");
+  await list(parent).fill(`${asked}\n${other}`);
+  await parent.getByRole("button", { name: "Put 2 Items on the list" }).click();
+  await expect(parent.getByRole("status").filter({ hasText: "2 Items came on the list." })).toBeVisible();
+
+  await child.goto("/food/paste");
+  await list(child).fill(`${own}\n${asked}`);
+  // The button has this name once the page knows that one of the two is there.
+  await child.getByRole("button", { name: "Put 1 Item on the list" }).click();
+  await expect(child.getByRole("status").filter({ hasText: "1 Item came on the list. 1 was there already." })).toBeVisible();
+
+  await parent.getByRole("button", { name: "Take them back" }).click();
+  await expect(parent.getByRole("status").filter({ hasText: "1 Item of your list is off the Shopping List again. Somebody got, changed or took off the other 1 since, or asked for it too." })).toBeVisible();
+  await child.getByRole("button", { name: "Take it back" }).click();
+  await expect(child.getByRole("status").filter({ hasText: "1 Item of your list is off the Shopping List again." })).toBeVisible();
+  await child.getByRole("link", { name: "Back to Shopping List" }).click();
+  await expect(box(child, "Oranges")).toBeVisible();
+  for (const name of [other, own]) await expect(box(child, name)).toHaveCount(0);
+  await expect(box(child, asked)).toBeVisible();
+  // It leaves the list for the next run.
+  await tick(box(child, asked));
+  await expect(box(child, asked)).toHaveCount(0, { timeout: 20_000 });
+});
+
 test("what a Parent adds and puts in another Aisle moves no row for a Child who is changing an Item", async ({ signedIn }) => {
   const parent = await signedIn("parent");
   const child = await signedIn("child");

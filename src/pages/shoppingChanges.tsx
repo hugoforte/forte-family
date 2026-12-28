@@ -54,7 +54,8 @@ type Came = Pick<FunctionReturnType<typeof api.shopping.bringIn>, "came" | "meal
 // are for, `onList` the Items there that these count on, and `listedLast` is there when they
 // count on something at home (BringIn). `notAdded` has the amounts that the page saw the
 // list would not take, and `cut` the things whose amount an Item does not hold all of.
-type About = { meals?: readonly ToList[]; onList?: BringIn["onList"]; listedLast?: number; notAdded?: readonly Kept[]; cut?: readonly string[] };
+// `asked` are the names of what is there already (askedOf), where these are for no Meals.
+type About = { asked?: readonly string[]; meals?: readonly ToList[]; onList?: BringIn["onList"]; listedLast?: number; notAdded?: readonly Kept[]; cut?: readonly string[] };
 
 type State = {
   held: ReadonlyMap<string, Held>;
@@ -154,6 +155,9 @@ function mealsStayText(stay: number, all: number): string {
   return `${which} on the list: somebody put ${stay === 1 ? "it" : "them"} there again since.`;
 }
 
+// Of the Items that somebody takes back, those that are not theirs alone any more.
+const itemsStayText = (stay: number) => (stay === 0 ? "" : ` Somebody got, changed or took off the other ${stay} since, or asked for ${stay === 1 ? "it" : "them"} too.`);
+
 // What is to buy as this page has it: without what was ticked here, which the list
 // has until that is saved.
 export const withoutTicked = (open: readonly OpenItem[], held: State["held"]) =>
@@ -161,6 +165,14 @@ export const withoutTicked = (open: readonly OpenItem[], held: State["held"]) =>
     const change = held.get(_id);
     return !(change?.got && change.item.version === version);
   });
+
+// What is on the list already of what somebody brings to it, but for what gets its amount.
+// It is sent by its name, as from the field to add with, or whoever put it there could take
+// it back from under them.
+export const askedOf = (open: readonly OpenItem[], { same, gets }: { same: readonly ItemFields[]; gets: readonly ItemFields[] }): string[] => {
+  const [asked, given] = [same, gets].map((lines) => new Set(lines.map(({ name }) => wordsOf(name))));
+  return open.map(({ name }) => name).filter((name) => asked.has(wordsOf(name)) && !given.has(wordsOf(name)));
+};
 
 export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState(NONE);
@@ -339,8 +351,8 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
         put({ bringing: from, arrived: null, news: null, problem: null });
         // Sent twice it would put nothing there twice: the server knows an Item by its
         // words, and takes all of the list at once.
-        const { meals, onList, listedLast } = about;
-        send.current.bringIn({ items, ...(meals && { meals: [...meals] }), ...(onList && { onList }), ...(listedLast !== undefined && { listedLast }) }).then(
+        const { asked = [], meals, onList, listedLast } = about;
+        send.current.bringIn({ items: [...items, ...asked.map((name) => ({ name }))], ...(meals && { meals: [...meals] }), ...(onList && { onList }), ...(listedLast !== undefined && { listedLast }) }).then(
           (answer) => put({ bringing: null, arrived: { came: answer.came, meals: answer.meals, from }, news: arrivedText({ ...answer, over: over + answer.over }, from, about), ...(isPasted(from) && over + answer.over === 0 && { pasted: "" }) }),
           (err: unknown) => put({ bringing: null, problem: `${isPasted(from) ? "Your list is" : "The Ingredients are"} not on the Shopping List. ${userMessage(err)}` }),
         );
@@ -354,7 +366,7 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
         put({ bringing: from, news: null, problem: null });
         send.current.takeBack({ came, ...(meals.length > 0 && { meals }) }).then(
           ({ gone, stays, mealsStay }) => {
-            const items = `${itemsText(gone)} of ${whose} ${gone === 1 ? "is" : "are"} off the Shopping List again.${stays > 0 ? ` Somebody got, changed or took off the other ${stays} since, or needs ${stays === 1 ? "it" : "them"} for other Meals.` : ""}`;
+            const items = `${itemsText(gone)} of ${whose} ${gone === 1 ? "is" : "are"} off the Shopping List again.${itemsStayText(stays)}`;
             const isNothing = came.length === 0 && mealsStay > 0 && mealsStay === meals.length;
             const news = [came.length > 0 ? items : isNothing ? "" : "Taken back.", mealsStayText(mealsStay, meals.length)].filter(Boolean).join(" ");
             put({ bringing: null, arrived: null, news });
@@ -366,7 +378,7 @@ export function ShoppingChangesProvider({ children }: { children: ReactNode }) {
         if (now.current.taking !== null) return;
         put({ taking: key, news: null, problem: null });
         send.current.takeBack({ came: items.map(({ _id, version }) => ({ itemId: _id, version })) }).then(
-          ({ gone, stays }) => put({ taking: null, news: `${itemsText(gone)} of ${whose} left the list.${stays > 0 ? ` Somebody got, changed or took off the other ${stays} since.` : ""}` }),
+          ({ gone, stays }) => put({ taking: null, news: `${itemsText(gone)} of ${whose} left the list.${itemsStayText(stays)}` }),
           (err: unknown) => put({ taking: null, problem: `The Items of ${whose} are still on the list. ${userMessage(err)}` }),
         );
       },

@@ -366,7 +366,7 @@ describe("one press", () => {
     await press("Take that back");
     expect(onIt()).toEqual(["onions: 5"]);
     expect(listed()).toEqual([]);
-    expect(statuses()).toContain("2 Items of these Meals are off the Shopping List again. Somebody got, changed or took off the other 2 since, or needs them for other Meals.");
+    expect(statuses()).toContain("2 Items of these Meals are off the Shopping List again. Somebody got, changed or took off the other 2 since, or asked for them too.");
     // It is as before, with what is at home.
     expect(heading()).toBe("For these 2 Meals");
     expect(things().find((one) => one.includes("salt"))).toBe("✓ salt: At home");

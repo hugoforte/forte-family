@@ -202,7 +202,11 @@ function apply(name: string, args: Asked): unknown {
     const fields = parseItem(args);
     const there = shop.items.find((one) => one.words === wordsOf(fields.name));
     if (there?.status === "open") {
-      if (!takesAmount(there, fields) || decideItem(viewerNow(), "change", there) !== "allow") return { status: "already" };
+      if (!takesAmount(there, fields) || decideItem(viewerNow(), "change", there) !== "allow") {
+        // Asked for again, as in the backend, so nobody takes it back alone.
+        if (decideItem(viewerNow(), "add") === "allow") put(there._id, { ...withoutId(there), version: there.version + 1 });
+        return { status: "already" };
+      }
       put(there._id, putOn(withoutId(there), { ...fields, name: there.name }, { addedBy: there.addedBy }, there.listedAt));
       return { status: "amended" };
     }
@@ -219,7 +223,8 @@ function apply(name: string, args: Asked): unknown {
     const isThere = ({ itemId, version }: Seen) => shop.items.some((one) => one._id === itemId && one.version === version && one.status === "open");
     if (!(args.onList ?? []).every(isThere)) throw new ConvexError("Something that these Meals need left the Shopping List or changed there just now. Look at it again, then press once more");
     if ((mealPart.last?.() ?? 0) > (args.listedLast ?? Infinity)) throw new ConvexError("Somebody put other Meals on the list just now, which may need what is at home too. Look at it again, then press once more");
-    const needed = new Set((args.onList ?? []).map(({ itemId }) => itemId));
+    const asked = new Set<string>();
+    const were = shop.items;
     for (const fields of parseItems(args, args.meals ? 0 : 1)) {
       const same = shop.items.find((one) => one.words === wordsOf(fields.name));
       if (same?.status === "open" && takesAmount(same, fields) && decideItem(viewerNow(), "change", same) === "allow") {
@@ -227,7 +232,7 @@ function apply(name: string, args: Asked): unknown {
         amended++;
       } else if (same?.status === "open") {
         there++;
-        needed.add(same._id);
+        asked.add(same._id);
         if (fields.amount !== undefined) kept.push({ name: same.name, there: same.amount, amount: fields.amount });
       } else if (shop.items.filter(({ status }) => status === "open").length >= MAX_OPEN_ITEMS) over++;
       else {
@@ -237,8 +242,10 @@ function apply(name: string, args: Asked): unknown {
       }
     }
     const meals = over > 0 ? [] : (mark?.() ?? []);
-    // As in the backend: these Meals need it too, so an earlier press does not take it back.
-    if (meals.length > 0) shop.items = shop.items.map((one) => (needed.has(one._id) ? { ...one, version: one.version + 1 } : one));
+    // As in the backend: what is asked for again, or what these Meals count on, is one version
+    // on, so an earlier press does not take it back.
+    if (meals.length > 0) for (const { itemId } of args.onList ?? []) asked.add(itemId);
+    shop.items = shop.items.map((one) => (asked.has(one._id) && were.includes(one) ? { ...one, version: one.version + 1 } : one));
     return { came, there, amended, over, kept, meals };
   }
   if (name === "shopping:takeBack") {
@@ -261,6 +268,15 @@ function apply(name: string, args: Asked): unknown {
   else if (args.aisle && was.name === args.name && was.amount === args.amount) put(was._id, { ...withoutId(was), aisle: args.aisle });
   else put(was._id, putOn(withoutId(was), { ...parseItem(args), aisle: args.aisle }, { addedBy: was.addedBy }, was.listedAt));
   return { status: "applied" };
+}
+
+// What another Member does on the Shopping List meanwhile, on their own device.
+export function doneBy(member: typeof shop.viewer, name: "add" | "bringIn" | "leaveOut", args: object): void {
+  const { viewer } = shop;
+  shop.viewer = member;
+  apply(`shopping:${name}`, args as Asked);
+  shop.viewer = viewer;
+  refresh();
 }
 
 type Query = Parameters<typeof getFunctionName>[0];
