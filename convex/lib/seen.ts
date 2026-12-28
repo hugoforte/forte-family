@@ -1,6 +1,8 @@
 // Signs that nobody sees, which could hide words from whoever reads: those of no width,
 // those that turn the text after them around, of control, of private use, and half ones.
-const UNSEEN = /(?![\n\t])[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}\p{Co}\p{Cs}\p{Cn}]/gu;
+// But for the two that belong to a picture before them, "🌶️" and "👩‍🍳": without them it is
+// another text, and no longer the name of the Recipe or the Item that it is.
+const UNSEEN = /(?![\n\t])(?!(?<=(?!\p{Cn})\p{Extended_Pictographic})\uFE0F)(?!(?<=(?!\p{Cn})\p{Extended_Pictographic}[\uFE0F\u{1F3FB}-\u{1F3FF}]?)\u200D(?=(?!\p{Cn})\p{Extended_Pictographic}))[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}\p{Co}\p{Cs}\p{Cn}]/gu;
 export const seen = (text: string): string => text.replace(/\r\n?/g, "\n").replace(UNSEEN, "");
 
 // The same of each text in a value of JSON, on its way to an Agent or from one: a person

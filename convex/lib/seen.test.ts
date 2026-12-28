@@ -9,6 +9,16 @@ describe("a text as somebody sees it", () => {
     expect(seen("Crème fraîche, ½ cup 🌮")).toBe("Crème fraîche, ½ cup 🌮");
   });
 
+  it("keeps the two signs that a picture is made with, and neither of them anywhere else", () => {
+    const [chili, cook, hand] = ["\u{1F336}\uFE0F Chili", "\u{1F469}\u200D\u{1F373}", "\u{1F9D1}\u{1F3FD}\u200D\u{1F373}"];
+    for (const text of [chili, cook, hand]) expect(seen(text)).toBe(text);
+    expect(seen("Fry\uFE0F the\u200D onion\uFE0F\u200D.")).toBe("Fry the onion.");
+    // One for each picture, so that no word can be written with them.
+    expect(seen("\u{1F336}\uFE0F\uFE0F\u200D\uFE0F Chili")).toBe(chili);
+    // Nor after a picture that Unicode does not have yet, which goes itself.
+    expect(seen("a\u{1FAFF}\uFE0Fb")).toBe("ab");
+  });
+
   it("is so in each text of a value, and the rest is as it was", () => {
     const value = { name: "To\u200bfu", lines: ["a\u2060", 2, null, true], in: { amount: undefined } };
     expect(allSeen(value)).toEqual({ name: "Tofu", lines: ["a", 2, null, true], in: { amount: undefined } });
