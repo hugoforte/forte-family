@@ -66,22 +66,28 @@ describe("the Reminder of the Family Meeting, on the notifications page", () => 
 
   it("says that it is on its way, and keeps the last of two picks", async () => {
     show();
-    const answer = holdAnswer();
+    const first = holdAnswer();
     await tick();
     expect([box().checked, card().getByRole("status").textContent]).toEqual([true, "Saving…"]);
+    const second = holdAnswer();
     await tick();
-    expect(box().checked).toBe(false);
-    await answer();
+    await first();
+    expect([box().checked, card().getByRole("status").textContent]).toEqual([false, "Saving…"]);
+    await second();
     expect([box().checked, card().getByRole("status").textContent]).toEqual([false, "Saved."]);
   });
 
-  it("goes back to what it was when it is refused, and says why", async () => {
+  it("goes back to what it was when it is refused, and says why until it is picked again", async () => {
     state.failure = new ConvexError("No Access to Meetings");
     show();
     await tick();
     expect(box().checked).toBe(false);
     expect(card().getByRole("alert")).toHaveTextContent("No Access to Meetings");
     expect(card().queryByRole("status")).not.toBeInTheDocument();
+    state.failure = null;
+    await tick();
+    expect(card().queryByRole("alert")).not.toBeInTheDocument();
+    expect([box().checked, card().getByRole("status").textContent]).toEqual([true, "Saved."]);
   });
 
   it("says that it waits when there is no connection", async () => {
