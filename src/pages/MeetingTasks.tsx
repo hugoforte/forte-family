@@ -77,7 +77,7 @@ const first = (name: string) => name.split(" ")[0];
 // lie on the table, so it says a name where another form says "Me". `isGone` once the line
 // is not there any more.
 export function TaskForm({ tasks, isGone = false }: { tasks: Tasks; isGone?: boolean }) {
-  const { form, change, close } = useOpenAction();
+  const { form, change, settle, close } = useOpenAction();
   const { say } = useMeeting();
   const viewer = useQuery(api.members.viewer, {});
   const members = useQuery(api.members.list, {});
@@ -111,12 +111,12 @@ export function TaskForm({ tasks, isGone = false }: { tasks: Tasks; isGone?: boo
     change({ saving: true, error: null });
     try {
       const made = await make({ meeting, line, title, ...(who && { assigneeId: who._id }), ...(dueDay !== undefined && { dueDay }) });
-      close();
+      settle(opened!, null);
       if (made.status === "applied") say({ news: { at: "task", text: `It is a Task for ${whom}.`, made: { meeting, task: made.task } } });
       else say({ news: { at: "task", text: made.status === "proposed" ? `A Parent is asked. After a yes it is a Task for ${whom}.` : "Somebody made a Task of this line a moment before, so there is one." } });
     } catch (err) {
       if (!(err instanceof ConvexError)) console.error("A Task could not be made in a Family Meeting");
-      change({ saving: false, error: userMessage(err) });
+      settle(opened!, userMessage(err));
     }
   }
   // The button that led here gets the focus back.

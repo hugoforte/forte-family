@@ -89,7 +89,7 @@ function useTyped(meeting: string) {
   return {
     formAt: isFormHere ? opened!.place : undefined,
     isTyped: (hasDraft && draft?.meeting === meeting) || (isFormHere && isUnsaved),
-    isSaving: isFormHere && isSaving,
+    isSaving: isFormHere && isUnsaved && isSaving,
     closeForm: () => void (isFormHere && close()),
   };
 }

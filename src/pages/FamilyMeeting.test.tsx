@@ -716,7 +716,7 @@ describe("a line", () => {
     expect(text()).toContain("No connection. What you see here may be out of date.");
     await press("Add it as a Decision", screen.getByRole("list", { name: "Not added yet" }));
     expect(calls("addLine").at(-1)).toEqual(expect.objectContaining({ kind: "decision", text: "We talk to Grandma" }));
-    expect(list("What we decided")).toEqual(["We talk to GrandmaWho feeds the cat"]);
+    expect(list("What we decided")).toEqual(["We talk to GrandmaWho feeds the catMake a Task"]);
   });
 
   it("that was typed in a Meeting before is not lost when somebody types in the next one", async () => {

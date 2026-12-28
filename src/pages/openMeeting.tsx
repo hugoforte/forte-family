@@ -76,15 +76,15 @@ export const {
   isSame: (a, b) => a.title.trim() === b.title.trim() && a.assigneeId === b.assigneeId && a.by === b.by && a.day === b.day,
 });
 
-// Of the two, one is open at a time. One that is on its way holds something, whatever was
-// typed in it: its answer is said where it stands.
+// Of the two, one is open at a time. A Task that is on its way holds something, whatever was
+// typed in it: its answer is said where it stands. A line that is being deleted holds
+// nothing, and what is wrong with that is said wherever this Member is by then.
 export function useMeetingForms() {
   const [line, action] = [useOpenLine(), useOpenAction()];
-  const isSaving = line.form?.saving === true || action.form?.saving === true;
   return {
     opened: line.form?.opened ?? action.form?.opened ?? null,
-    isSaving,
-    isUnsaved: line.unsaved || action.unsaved || isSaving,
+    isSaving: line.form?.saving === true || action.form?.saving === true,
+    isUnsaved: line.unsaved || action.unsaved || action.form?.saving === true,
     close: () => {
       line.close();
       action.close();
