@@ -48,6 +48,9 @@ function asOfNow(row: Use | null | undefined, memberId: Id<"members">, now: numb
   };
 }
 
+// Whether a call of this Agent broke off: its turn is over, and its end never came.
+const isLost = ({ turn }: Use, now: number): boolean => turn !== 0 && turn <= now;
+
 // When a day's limit ends, so that the Agent can say it.
 function untilTomorrow(now: number): string {
   const left = DAY_MS - (now % DAY_MS);
@@ -60,7 +63,7 @@ function untilTomorrow(now: number): string {
 export function refusalOf(uses: readonly Use[], memberId: Id<"members">, now: number): string | null {
   const { callsInMinute, calls, day } = asOfNow(uses.find((row) => row.memberId === memberId), memberId, now);
   if (calls >= MAX_CALLS) return `An Agent uses the tools for Food at most ${MAX_CALLS} times on one day (UTC). Nothing was done. ${untilTomorrow(now)}`;
-  const bytes = uses.reduce((sum, row) => sum + (row.day === day ? row.bytes : 0), 0);
+  const bytes = uses.reduce((sum, row) => sum + (row.day === day ? row.bytes + (isLost(row, now) ? LOST_BYTES : 0) : 0), 0);
   if (bytes >= MAX_BYTES_A_DAY) return `The Agents of the Family looked up as much in Food as they may on one day (UTC). Nothing was done. ${untilTomorrow(now)}`;
   if (callsInMinute >= MAX_CALLS_A_MINUTE) return `An Agent uses the tools for Food at most ${MAX_CALLS_A_MINUTE} times in a minute. Nothing was done. Wait a minute, and send many Items in one call`;
   return null;
@@ -100,12 +103,17 @@ export async function beginCall(ctx: MutationCtx, memberId: Id<"members">): Prom
   const refusal = refusalOf(uses, memberId, now);
   if (refusal !== null) throw new ConvexError(refusal);
   if (isTaken(uses, now)) return null;
-  for (const lost of uses.filter(({ turn }) => turn !== 0)) await endCall(ctx, lost.memberId, lost.turn, LOST_BYTES);
+  for (const lost of uses.filter((row) => isLost(row, now))) await endCall(ctx, lost.memberId, lost.turn, LOST_BYTES);
   const use = asOfNow(await useOf(ctx, memberId), memberId, now);
   const turn = now + TURN_MS;
   await keep(ctx, { ...use, calls: use.calls + 1, callsInMinute: use.callsInMinute + 1, bytes: use.bytes + CALL_BYTES, turn });
   return turn;
 }
+
+// Whether that is still the turn of this Agent, so that a call which comes after its time
+// does nothing once another one has begun.
+export const hasTurn = async (ctx: QueryCtx, memberId: Id<"members">, turn: number): Promise<boolean> => (await useOf(ctx, memberId))?.turn === turn;
+
 export async function endCall(ctx: MutationCtx, memberId: Id<"members">, turn: number, took: number): Promise<void> {
   const row = await useOf(ctx, memberId);
   // Another one had to begin before this came, and counted it as one that broke off.

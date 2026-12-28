@@ -545,7 +545,8 @@ describe("how much one Agent does", () => {
   it("counts what no tool can see: the counting itself, and a page that reads a change", async () => {
     const f = await family();
     for (const args of [{}, { recipeId: "none" }]) expect(await taken(f, use(f, PARENT, "get_recipe", args))).toBeGreaterThanOrEqual(CALL_BYTES);
-    const run = async (tool: string, args: object) => (await f.t.mutation(internal.mcpFood.run, { workosUserId: PARENT, tool, arguments: JSON.stringify(args) })).bytes;
+    const mine = { workosUserId: PARENT, memberId: f.ids.pat, turn: (await f.t.mutation(internal.mcpFood.begin, { workosUserId: PARENT }))! };
+    const run = async (tool: string, args: object) => (await f.t.mutation(internal.mcpFood.run, { ...mine, tool, arguments: JSON.stringify(args) })).bytes;
     await boughtBefore(f, 500);
     await f.t.run(async (ctx) => {
       for (const { _id, status } of await ctx.db.query("shoppingItems").collect()) if (status === "away") await ctx.db.patch("shoppingItems", _id, { status: "open" });
@@ -594,6 +595,33 @@ describe("how much one Agent does", () => {
     await expect(foodTools(ctx, PARENT)[0].run({})).rejects.toThrow("Too many bytes read");
     expect(await bytesNow(f)).toBe(after + CALL_BYTES + LOST_BYTES);
     expect(await use(f, CHILD, "get_shopping_list")).toMatchObject({ toBuy: ["Plums"] });
+  });
+
+  it("has no room for the next call once one that broke off took the rest of the day", async () => {
+    const f = await family();
+    await used(f, "sam", { bytes: MAX_BYTES_A_DAY - LOST_BYTES - CALL_BYTES });
+    const turn = (await f.t.mutation(internal.mcpFood.begin, { workosUserId: CHILD }))!;
+    vi.setSystemTime(turn);
+    const before = await usedNow(f);
+    expect(await refusal(f.t.mutation(internal.mcpFood.begin, { workosUserId: PARENT }))).toMatch(NOT_TODAY);
+    for (let i = 0; i < 2; i++) expect(await refusal(use(f, PARENT, "get_shopping_list"))).toMatch(NOT_TODAY);
+    expect(await usedNow(f)).toEqual(before);
+    // It ends after all, and counts for what it took.
+    await f.t.mutation(internal.mcpFood.end, { memberId: f.ids.sam, turn, took: 1_000 });
+    expect(await use(f, PARENT, "get_shopping_list")).toMatchObject({ toBuy: ["Plums"] });
+  });
+
+  it("does nothing for a call whose turn is over, and all for one that is only late", async () => {
+    const f = await family();
+    const milk = { workosUserId: CHILD, memberId: f.ids.sam, tool: "add_to_shopping_list", arguments: JSON.stringify({ items: [{ name: "Milk" }] }) };
+    const lost = (await f.t.mutation(internal.mcpFood.begin, { workosUserId: CHILD }))!;
+    vi.setSystemTime(lost);
+    const turn = (await f.t.mutation(internal.mcpFood.begin, { workosUserId: CHILD }))!;
+    const before = [await everything(f), await usedNow(f)];
+    expect(await f.t.mutation(internal.mcpFood.run, { ...milk, turn: lost })).toMatchObject({ refused: expect.stringMatching(/took too long.*Nothing was done/) });
+    expect([await everything(f), await usedNow(f)]).toEqual(before);
+    vi.setSystemTime(turn + 60_000);
+    expect(await f.t.mutation(internal.mcpFood.run, { ...milk, turn })).toMatchObject({ answer: { status: "done" } });
   });
 
   it("is not over for good after one very dear call", async () => {

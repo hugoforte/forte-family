@@ -15,7 +15,7 @@ import { internalMutation, internalQuery, type ActionCtx, type MutationCtx, type
 import { internal } from "./_generated/api";
 import { agentFor, requireAccess } from "./lib/access";
 import type { Id } from "./_generated/dataModel";
-import { allUses, beginCall, bytesOf, countUse, endCall, isTaken, LOST_BYTES, refusalOf, type Use } from "./lib/agentUse";
+import { allUses, beginCall, bytesOf, countUse, endCall, hasTurn, isTaken, LOST_BYTES, refusalOf, type Use } from "./lib/agentUse";
 import { askerOf } from "./lib/foodCaller";
 import { DATA, type McpTool } from "./lib/mcp";
 import { dayInWords, hasUnknown, parseArguments, parseDay } from "./lib/mcpArgs";
@@ -95,9 +95,11 @@ export const end = internalMutation({
 // Runs a tool, and says how many bytes that counts for. One that is refused wrote nothing,
 // and what it read counts all the same.
 type Ran = { bytes: number } & ({ answer: unknown } | { refused: string });
+const TOO_LATE = "This call took too long to begin, and another one had its turn since. Nothing was done. Call this again";
 export const run = internalMutation({
-  args: { ...toolArgs, tool: v.string() },
-  handler: async (ctx, { tool, ...args }): Promise<Ran> => {
+  args: { ...toolArgs, tool: v.string(), memberId: v.id("members"), turn: v.number() },
+  handler: async (ctx, { tool, memberId, turn, ...args }): Promise<Ran> => {
+    if (!(await hasTurn(ctx, memberId, turn))) return { refused: TOO_LATE, bytes: 0 };
     const outcome = await runTool(ctx, tool, args).then(
       (answer: unknown) => ({ answer }),
       (err: unknown) => ({ refused: refusalIn(err) }),
@@ -418,7 +420,7 @@ export function foodTools(ctx: ActionCtx, workosUserId: string): McpTool[] {
       const isUnknown = CHANGES.includes(tool.name) && hasUnknown(tool.inputSchema, args);
       let ran: Ran = { refused: NOT_KNOWN, bytes: 0 };
       try {
-        if (!isUnknown) ran = await ctx.runMutation(internal.mcpFood.run, { workosUserId, tool: tool.name, arguments: JSON.stringify(args) });
+        if (!isUnknown) ran = await ctx.runMutation(internal.mcpFood.run, { ...mine, workosUserId, tool: tool.name, arguments: JSON.stringify(args) });
       } catch (err) {
         await end(LOST_BYTES);
         throw err;
