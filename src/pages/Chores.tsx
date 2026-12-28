@@ -5,6 +5,7 @@ import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { REPEATS, REPEATS_NAMES, type Repeats } from "../../convex/lib/repeat";
 import { LoadedCurrent, SaveProblem, useEditing, type Editing, type Message, type Notify } from "../design/changedSince";
 import { ChoresNav, ChoreText, Group, pointsText, saidOf, YourPoints, type Chore } from "../design/choresUi";
+import { UnnamedOption } from "../design/familyNames";
 import { ShowErrorMessage } from "../design/notices";
 import { useOutcome } from "../design/outcome";
 import { userMessage } from "../lib/errors";
@@ -30,14 +31,14 @@ export function Chores({ viewer }: { viewer: Doc<"members"> }) {
 
 function ChoresContent({ viewer }: { viewer: Doc<"members"> }) {
   const list = useQuery(api.chores.list, {});
-  const members = useQuery(api.members.list, {});
   const confirm = useMutation(api.chores.confirm);
   const sendBack = useMutation(api.chores.sendBack);
   const isParent = viewer.role === "parent";
   const { outcome, isBusy, say, run } = useOutcome();
 
-  if (!list || !members) return null;
-  const kids = members.filter((m) => m.role === "child");
+  if (!list) return null;
+  // Every Child of the Family, by name, stands there with their Points.
+  const kids = list.points;
   const waiting = list.chores.filter((c) => c.status === "done");
   const toDo = list.chores.filter((c) => c.status === "open");
   const mine = list.points.find((p) => p.memberId === viewer._id);
@@ -110,7 +111,7 @@ function ChoresContent({ viewer }: { viewer: Doc<"members"> }) {
   );
 }
 
-type Kid = { _id: Id<"members">; name: string };
+type Kid = { memberId: Id<"members">; name: string };
 
 function OpenChore({
   c,
@@ -287,10 +288,11 @@ function ChoreForm({
           <select value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} disabled={pending} className="select">
             <option value="">Any Child</option>
             {kids.map((c) => (
-              <option key={c._id} value={c._id}>
+              <option key={c.memberId} value={c.memberId}>
                 {c.name}
               </option>
             ))}
+            {assigneeId !== "" && !kids.some((c) => c.memberId === assigneeId) && <UnnamedOption id={assigneeId} isLost={false} isGone />}
           </select>
         </label>
       </div>

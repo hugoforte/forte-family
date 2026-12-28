@@ -6,6 +6,7 @@ import { ConvexReactClient } from "convex/react";
 import { ConvexProviderWithAuthKit } from "@convex-dev/workos";
 
 import App from "./App";
+import { logCaught } from "./lib/errors";
 import { safeReturnTo } from "./lib/returnTo";
 import "./index.css";
 
@@ -19,7 +20,7 @@ const convex = new ConvexReactClient(convexUrl);
 // devMode keeps the session's refresh token in localStorage. Without a custom
 // WorkOS auth domain the session cookie is not available, so without it a
 // reload on any host but localhost would sign the Member out.
-createRoot(document.getElementById("root")!).render(
+createRoot(document.getElementById("root")!, { onCaughtError: import.meta.env.DEV ? undefined : logCaught }).render(
   <StrictMode>
     <AuthKitProvider
       clientId={workosClientId}

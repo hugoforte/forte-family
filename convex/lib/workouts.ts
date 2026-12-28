@@ -190,6 +190,16 @@ export function sameWorkout(fields: WorkoutFields, workout: Doc<"workouts">): bo
   );
 }
 
+type Bout = { at: number; title: string; exercises: { exerciseId: string; sets: WorkoutSet[] }[] };
+
+// The same bout of training, in other words perhaps: the same start with the same Sets of
+// the same Exercises. Without any Set its title has to be the same too.
+export function isSameBout(one: Bout, other: Bout): boolean {
+  const done = ({ exercises }: Bout) => canonical(exercises.map(({ exerciseId, sets }) => ({ exerciseId, sets })));
+  const title = (bout: Bout) => bout.title.trim().toLowerCase();
+  return one.at === other.at && done(one) === done(other) && (one.exercises.some(({ sets }) => sets.length > 0) || title(one) === title(other));
+}
+
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 // "Push day (Sam, Dec 20, 3 Exercises, 15 Sets)", the day where it was done.

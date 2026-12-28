@@ -9,6 +9,7 @@ import { MAX_DAYS_AHEAD, MAX_SERVED, mayPlanOn, parseEating, PLAN_DAYS, SLOTS, t
 import { dayOf } from "../../convex/lib/repeat";
 import { firstNames } from "../design/calendarUi";
 import { Empty } from "../design/Empty";
+import { NamesLost, useMembers } from "../design/familyNames";
 import { ShowErrorMessage, useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { mealIn, pathOfMeal, PLAN_PATH, SLOT_NAMES, withOnItsWay, type Plan, type ShownMeal } from "../lib/mealPlan";
@@ -283,12 +284,12 @@ function MoveTo({ meal, place, today, may, onDone }: { meal: ShownMeal; place: M
 
 function WhoEats({ meal, may, onDone }: { meal: ShownMeal; may: Decision; onDone: () => void }) {
   const { changeWho } = usePlanChanges();
-  const members = useQuery(api.members.list, {});
+  const { members, isLost } = useMembers();
   // Nobody chosen means everyone, so that whoever joins the Family eats too.
   const [away, setAway] = useState<ReadonlySet<string> | null>(null);
   const [servings, setServings] = useState(meal.servings === undefined ? "" : String(meal.servings));
   const [error, setError] = useState<string | null>(null);
-  if (!members || !isSaved(meal)) return <p role="status" className="meta">Loading…</p>;
+  if (!isSaved(meal)) return <p role="status" className="meta">Loading…</p>;
   const isAway = (id: string) => (away ? away.has(id) : meal.eaters.length > 0 && !meal.eaters.some(({ _id }) => _id === id));
 
   function toggle(id: string) {
@@ -300,10 +301,11 @@ function WhoEats({ meal, may, onDone }: { meal: ShownMeal; may: Decision; onDone
 
   function save(e: FormEvent) {
     e.preventDefault();
-    if (!isSaved(meal)) return;
-    const eaters = members!.filter(({ _id }) => !isAway(_id));
+    // Without the names nobody is away, and the Meal would be everyone's.
+    if (!isSaved(meal) || !members) return;
+    const eaters = members.filter(({ _id }) => !isAway(_id));
     if (eaters.length === 0) return setError("Choose who eats, or take the Meal off the plan.");
-    const isEveryone = eaters.length === members!.length;
+    const isEveryone = eaters.length === members.length;
     try {
       const who = parseEating({ eaters: isEveryone ? [] : eaters.map(({ _id }) => _id), servings: servings.trim() === "" ? undefined : Number(servings) });
       changeWho(meal, who, isEveryone ? [] : eaters.map(({ _id, name }) => ({ _id, name })), may);
@@ -317,7 +319,8 @@ function WhoEats({ meal, may, onDone }: { meal: ShownMeal; may: Decision; onDone
     <form onSubmit={save} noValidate aria-label="Who eats" className="form">
       <fieldset className="stack min-w-0 gap-1">
         <legend className="legend">From the Family</legend>
-        {members.map(({ _id, name }) => (
+        {!members && (isLost ? <NamesLost stops="Nothing is saved without them." /> : <p role="status" className="meta">Loading…</p>)}
+        {members?.map(({ _id, name }) => (
           <label key={_id} className="check">
             <input type="checkbox" checked={!isAway(_id)} onChange={() => toggle(_id)} />
             <span>{name}</span>
@@ -329,7 +332,7 @@ function WhoEats({ meal, may, onDone }: { meal: ShownMeal; may: Decision; onDone
         <input type="number" inputMode="numeric" min={1} max={MAX_SERVED} value={servings} onChange={(e) => setServings(e.target.value)} className="input" />
       </label>
       {error && <p role="alert" className="form-msg alert-msg">{error}</p>}
-      <button type="submit" className="btn btn-primary btn-lg">
+      <button type="submit" aria-disabled={!members} className="btn btn-primary btn-lg">
         {may === "propose" ? "Ask a Parent" : "Save"}
       </button>
     </form>

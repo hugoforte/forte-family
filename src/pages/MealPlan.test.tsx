@@ -786,6 +786,34 @@ describe("who eats", () => {
     expect(week(0)[2]).toBe("Lentil soup Dana, Kim, Mia · For 7");
   });
 
+  it("keeps what is chosen while the names of the Family do not load, and never becomes everyone", async () => {
+    show(`/food/plan/${FRI}/dinner`);
+    const family = shop.answers["members:list"];
+    const turn = (answer: unknown) => {
+      shop.answers["members:list"] = answer;
+      refresh();
+    };
+    await press("Who eats");
+    await tick("Mia Marlowe");
+    fireEvent.change(servings(), { target: { value: "6" } });
+    const ticked = () => screen.getAllByRole("checkbox").map((one) => (one as HTMLInputElement).checked);
+    const was = ticked();
+    expect(was).toContain(false);
+    for (const answer of [new Error("Server Error"), "loading"]) {
+      turn(answer);
+      expect(servings().value).toBe("6");
+      expect(alerts()).toEqual(answer === "loading" ? [] : ["The names of the Family could not load. Nothing is saved without them. What you wrote is still here. Try again in a moment."]);
+      expect(button("Save")).toHaveAttribute("aria-disabled", "true");
+      await save();
+      expect(calls("change")).toEqual([]);
+    }
+    turn(family);
+    expect(ticked()).toEqual(was);
+    expect(alerts()).toEqual([]);
+    await save();
+    expect(calls("change")).toEqual([{ mealId: "fri", version: 1, who: { eaters: expect.any(Array), servings: 6 } }]);
+  });
+
   it("is at least one, and at most what a kitchen can do", async () => {
     show(`/food/plan/${FRI}/dinner`);
     await press("Who eats");

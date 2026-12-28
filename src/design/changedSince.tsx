@@ -66,7 +66,7 @@ export function useEditing<T extends { title: string }>(what: What, now: T, noti
 // because all of it went (another Member's was picked, the list loads anew)
 // says nothing of its record, which is still there. A layout effect, since
 // those of one update all run before a form's own effect says it was lost.
-export function useNotifyWhileShown(notify: Notify, shown = true): Notify {
+export function useNotifyWhileShown<At extends unknown[]>(notify: (message: Message, ...at: At) => void, shown = true): (message: Message, ...at: At) => void {
   const isShown = useRef(shown);
   useLayoutEffect(() => {
     isShown.current = shown;
@@ -74,8 +74,8 @@ export function useNotifyWhileShown(notify: Notify, shown = true): Notify {
       isShown.current = false;
     };
   }, [shown]);
-  return (message) => {
-    if (isShown.current || typeof message === "string") notify(message);
+  return (message, ...at) => {
+    if (isShown.current || typeof message === "string") notify(message, ...at);
   };
 }
 

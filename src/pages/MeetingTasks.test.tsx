@@ -11,7 +11,7 @@ import { dayOf } from "../../convex/lib/repeat";
 import { LATE_MS } from "./shoppingChanges";
 import type { StoredAction, StoredLine, StoredMeeting } from "../test/heldMeeting";
 import { leftBehind } from "../test/leftBehind";
-import { agenda, holdLine, set, startAgenda, stored } from "../test/meetingBackend";
+import { agenda, holdLine, refresh, set, startAgenda, stored } from "../test/meetingBackend";
 import { dana, kim, mia, theo } from "../test/taskBackend";
 
 const signOut = vi.hoisted(() => vi.fn());
@@ -100,6 +100,45 @@ describe("a line that becomes a Task", () => {
     await press("Add the Task");
     expect(calls("makeTask")).toEqual([{ meeting: "m2", line: "line-one", title: "Buy cat food", dueDay: TODAY + 7 }]);
     expect(text()).toContain("It is a Task for Anyone, by Sun, Jan 17.");
+  });
+
+  it("keeps what is written and chosen while the names of the Family do not load, and adds nothing then", async () => {
+    show(dana);
+    await press("Make a Task", row("Buy cat food"));
+    await press("Kim");
+    await press("Tomorrow");
+    type("Buy food for Kim's cat", "What is to do?");
+    const named = "There is a name in it.";
+    expect(form().textContent).toContain(named);
+    for (const answer of [new Error("Server Error"), "loading"]) {
+      agenda.answers["members:list"] = answer;
+      refresh();
+      expect(field("What is to do?").value).toBe("Buy food for Kim's cat");
+      expect(picked("By when?")).toEqual(["Tomorrow"]);
+      const isLost = answer !== "loading";
+      expect(alerts()).toEqual(isLost ? ["The names of the Family could not load. No Task can be added without them. What you wrote is still here. Try again in a moment."] : []);
+      expect(button(isLost ? "Add the Task" : "Loading…", form())).toHaveAttribute("aria-disabled", "true");
+      await act(async () => void fireEvent.submit(form()));
+      expect(calls("makeTask")).toEqual([]);
+    }
+    delete agenda.answers["members:list"];
+    refresh();
+    expect(picked("Who does it?")).toEqual(["Kim"]);
+    expect(form().textContent).toContain(named);
+    expect(alerts()).toEqual([]);
+    await press("Add the Task");
+    expect(calls("makeTask")).toEqual([{ meeting: "m2", line: "line-one", title: "Buy food for Kim's cat", assigneeId: "kim", dueDay: TODAY + 1 }]);
+  });
+
+  it("asks a Parent for a Child's Task for somebody else, and says so without the names too", async () => {
+    show(mia);
+    await press("Make a Task", row("Buy cat food"));
+    await press("Kim");
+    const said = "A Parent looks at it first.";
+    expect(form().textContent).toContain(said);
+    agenda.answers["members:list"] = new Error("Server Error");
+    refresh();
+    expect(form().textContent).toContain(said);
   });
 
   it("has another day, or none, and other words, with Enter", async () => {
@@ -213,6 +252,10 @@ describe("a line that becomes a Task", () => {
     set({ actions: [action("t1", "Buy cat food", { meeting: "m2", line: "line-one", assigneeId: "mia" })] });
     expect(alerts()).toEqual(["Somebody made a Task of this line meanwhile, so there is one."]);
     expect(has("Add the Task")).toBe(false);
+    // It does not wait for the names then: none can be added with them either.
+    agenda.answers["members:list"] = new Error("Server Error");
+    refresh();
+    expect(alerts()).toEqual(["The names of the Family could not load.", "Somebody made a Task of this line meanwhile, so there is one."]);
     await press("Cancel");
     expect(row("Buy cat food").textContent).toBe("Buy cat foodTask for Mia Marlowe");
   });

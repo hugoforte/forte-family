@@ -175,9 +175,12 @@ test("a Child logs a Workout, sees it in their history and deletes it", async ({
   const item = page.getByRole("listitem").filter({ hasText: title });
   await expect(item.getByText("2 × 5 at 40 kg")).toBeVisible();
   page.once("dialog", (dialog) => void dialog.accept());
-  await item.getByRole("button", { name: "Delete" }).click();
-  await expect(page.getByRole("status")).toHaveText(`${title} was deleted.`);
-  await expect(page.getByRole("listitem").filter({ hasText: title })).toHaveCount(0);
+  await item.getByRole("button", { name: "Delete" }).press("Enter");
+  // It stands in the list, where the Workout was, and the keyboard goes on from there.
+  const deleted = page.getByRole("list", { name: "Workouts" }).getByRole("status");
+  await expect(deleted).toHaveText(`${title} was deleted.`);
+  await expect(deleted).toBeFocused();
+  await expect(item.getByRole("button", { name: "Delete" })).toHaveCount(0);
 });
 
 test("a Child sees their own Health, no one else's, and only asks to delete", async ({ page }) => {

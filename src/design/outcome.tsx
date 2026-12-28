@@ -28,7 +28,7 @@ export function useOutcome() {
       setBusy(false);
     }
   }
-  return { outcome, isBusy, say, run };
+  return { outcome, isBusy, say, clear: () => setOutcome(null), run };
 }
 
 // The rows of a list with it among them. All are one array with their keys: a row that

@@ -8,6 +8,7 @@ import { firstName as first, namesMember } from "../../convex/lib/namesInWords";
 import { dayOf } from "../../convex/lib/repeat";
 import { MAX_TASK_TITLE } from "../../convex/lib/taskRules";
 import { PageMessage } from "../design/changedSince";
+import { NamesLost, useMembers } from "../design/familyNames";
 import { useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { longDay, meetingDay, nextTime } from "../lib/meetings";
@@ -83,7 +84,7 @@ export function TaskForm({ tasks, isGone = false }: { tasks: Tasks; isGone?: boo
   const { say } = useMeeting();
   const { isParents } = useRoom();
   const viewer = useQuery(api.members.viewer, {});
-  const everyone = useQuery(api.members.list, {});
+  const { members: everyone, isLost } = useMembers();
   const members = isParents ? everyone?.filter(({ role }) => role === "parent") : everyone;
   const make = useMutation(useCalls().makeTask);
   const frame = useRef<HTMLFormElement>(null);
@@ -98,8 +99,9 @@ export function TaskForm({ tasks, isGone = false }: { tasks: Tasks; isGone?: boo
   const next = nextTime(tasks?.days, now);
   const dueDay = { next: next.day, tomorrow: today + 1, none: undefined, other: fromDateInput(typed.day) }[typed.by];
   const who = members?.find(({ _id }) => _id === typed.assigneeId);
-  const asks = tasks?.add === "propose" || (viewer?.role === "child" && who !== undefined && who._id !== viewer._id);
+  const asks = tasks?.add === "propose" || (viewer?.role === "child" && typed.assigneeId !== "" && typed.assigneeId !== viewer._id);
   const isNamed = namesMember(typed.title, everyone?.map(({ name }) => name) ?? []);
+  // Without the names nothing is added: the form could not say whether one is in the words.
   const isKnown = Boolean(viewer && members && tasks);
   // While it is on its way that is this one.
   const isMade = !saving && cameOf(tasks, line);
@@ -147,6 +149,8 @@ export function TaskForm({ tasks, isGone = false }: { tasks: Tasks; isGone?: boo
           <div role="group" aria-labelledby={whoId} className="seg">
             {people.map(({ _id, name }) => choice(typed.assigneeId === _id, name, () => type({ assigneeId: _id })))}
           </div>
+        ) : isLost ? (
+          <NamesLost stops={!isOver && "No Task can be added without them."} />
         ) : (
           <p role="status" className="meta">Loading…</p>
         )}
@@ -192,7 +196,7 @@ export function TaskForm({ tasks, isGone = false }: { tasks: Tasks; isGone?: boo
       <div className="btn-row by-words">
         {!isOver && (
           <button type="submit" aria-disabled={saving || !isKnown} className="btn btn-primary">
-            {saving ? "Saving…" : !isKnown ? "Loading…" : asks ? "Ask for the Task" : "Add the Task"}
+            {saving ? "Saving…" : !isKnown && !isLost ? "Loading…" : asks ? "Ask for the Task" : "Add the Task"}
           </button>
         )}
         <button type="button" onClick={cancel} disabled={saving} className="btn btn-secondary">

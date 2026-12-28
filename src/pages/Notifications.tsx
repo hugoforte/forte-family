@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
@@ -37,6 +37,7 @@ function NotificationsContent({ memberId }: { memberId: Id<"members"> }) {
   const subscribe = useMutation(api.push.subscribe);
   const unsubscribe = useMutation(api.push.unsubscribe);
   const sendTest = useMutation(api.push.sendTest);
+  const endsId = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -60,6 +61,7 @@ function NotificationsContent({ memberId }: { memberId: Id<"members"> }) {
   if (problem && problem !== BLOCKED) return <p className="card">{problem}</p>;
   if (publicKey === null) return <p className="card">Notifications are not set up for this Family yet.</p>;
   const blocked = problem === BLOCKED;
+  const isTurnedOnElsewhere = endpoint !== null && !on && !blocked;
 
   return (
     <div className="card gap-4">
@@ -67,6 +69,13 @@ function NotificationsContent({ memberId }: { memberId: Id<"members"> }) {
         Notifications are <strong>{on ? "on" : "off"}</strong> for this device.
       </p>
       {blocked && <p className="meta">{BLOCKED}</p>}
+      {/* A device is one Member's at a time. Notifications were turned on here, and they are not
+          the viewer's: nobody's by now perhaps, so it says “if”. */}
+      {isTurnedOnElsewhere && (
+        <p id={endsId} className="meta">
+          If somebody else in the Family gets their notifications on this device, those end when you turn yours on.
+        </p>
+      )}
       {error && <p role="alert" className="form-msg alert-msg">{error}</p>}
       {message && !error && <p role="status" className="form-msg status-msg">{message}</p>}
       <div className="btn-row">
@@ -97,6 +106,7 @@ function NotificationsContent({ memberId }: { memberId: Id<"members"> }) {
           <button
             type="button"
             disabled={busy}
+            aria-describedby={isTurnedOnElsewhere ? endsId : undefined}
             className="btn btn-primary"
             onClick={() =>
               void run(async () => {

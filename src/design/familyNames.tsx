@@ -24,7 +24,8 @@ export function NamesLost({ id, what = "The names of the Family", stops }: { id?
 }
 
 // In the list of whom something is for, while it is for somebody whose name is not here:
-// without it the list would show its first name as the one that was chosen.
-export function UnnamedOption({ id, isLost }: { id: string; isLost: boolean }) {
-  return <option value={id}>{isLost ? "A name that is not here" : "Loading…"}</option>;
+// without it the list would show its first name as the one that was chosen. `isGone` when
+// the names are here and that one is not among them.
+export function UnnamedOption({ id, isLost, isGone = false }: { id: string; isLost: boolean; isGone?: boolean }) {
+  return <option value={id}>{isGone ? "No longer in the Family" : isLost ? "A name that is not here" : "Loading…"}</option>;
 }
