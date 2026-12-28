@@ -10,7 +10,7 @@ import { END, IMPROVE, LOOK_BACK, PARTS, WEEK, type Part } from "./lib/familyMee
 import { MOST_COUNTED, NO_SUCH_PART, ONLY_A_PARENT_CHOOSES, readChores, readComing, readLate, readParts, readShopping, setPart } from "./lib/meetingParts";
 import { NO_AGENT, NO_SUCH_AGENDA_ITEM } from "./lib/meetings";
 import { DAYS_AHEAD, MOST_COMING, MOST_LATE } from "./lib/taskAccess";
-import { everybody, NOBODY, NOW, PEOPLE, put, putProject, refusal, TODAY, type As, type Family, type Person } from "./test.tasks";
+import { add, all, change, everybody, newest, NOBODY, NOW, PEOPLE, put, putProject, read, refusal, TODAY, type As, type Family, type Person } from "./test.tasks";
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -39,7 +39,9 @@ async function family(): Promise<Family> {
   await put(f, "coming-in-project", { ownerId: f.ids.pat, projectId: shown, dueDay: TODAY });
   for (const [when, dueDay] of [["late", TODAY - 2], ["coming", TODAY + 1]] as const) {
     for (const who of ["pat", "sam", "robin"] as const) for (const to of ["owner", "parents", "later-word"]) await put(f, `hidden-${when}-${who}-${to}`, { ownerId: f.ids[who], shownTo: to, assigneeId: f.ids[who], dueDay });
-    for (const to of ["owner", "parents"]) await put(f, `hidden-${when}-in-${to}`, { ownerId: f.ids.pat, projectId: await putProject(f, `hidden-${to}`, { ownerId: f.ids.pat, shownTo: to }), dueDay });
+    // Also in a Child's own Project, which that Child sees and a sibling does not.
+    for (const whose of ["pat", "sam", "robin"] as const)
+      for (const to of ["owner", "parents"]) await put(f, `hidden-${when}-in-${whose}-${to}`, { ownerId: f.ids.pat, projectId: await putProject(f, `hidden-${whose}-${to}`, { ownerId: f.ids[whose], shownTo: to }), dueDay });
     // One that is given to somebody who left, one that is done, and one in a finished Project.
     await put(f, `hidden-${when}-of-kim`, { ...everyones(f), assigneeId: f.ids.kim, dueDay });
     await put(f, `hidden-${when}-done`, { ...everyones(f), status: "done", doneAt: NOW, dueDay });
@@ -195,6 +197,86 @@ describe("Tasks from before that are still open", () => {
     const id = await put(f, "one", { ...everyones(f), dueDay: TODAY - 1 });
     await f.t.run(async (ctx) => await ctx.db.patch("tasks", id, { dueDay: TODAY + 1, sortAt: (TODAY + 1) * 1440 + 1439 }));
     expect([await late(f), await coming(f)]).toEqual([null, { titles: ["one"], more: false }]);
+  });
+});
+
+// Each part, for all four: who sees more of a Task elsewhere sees no more of it here.
+describe("what a Task is carried by", () => {
+  const WEEKLY = { every: "week", from: "due", timeZone: "UTC" } as const;
+  const table = async (f: Family) => {
+    const answers = await Promise.all(PEOPLE.map(async (who) => JSON.stringify([await late(f, who), await coming(f, who)])));
+    expect(new Set(answers).size).toBe(1);
+    return (JSON.parse(answers[0]) as ({ titles: string[] } | null)[]).map((part) => part?.titles ?? []);
+  };
+  const project = async (f: Family, who: Person, shownTo: string) => await putProject(f, `of-${who}-${shownTo}`, { ownerId: f.ids[who], shownTo });
+  const move = async (f: Family, task: string, who: Person, shownTo: "owner" | "parents" | "everyone") => await change(f, "pat", task, { projectId: await project(f, who, shownTo), shownTo, isTold: true });
+
+  it("a Project: one that is not for everyone takes it from the table, also a Child's own", async () => {
+    for (const who of ["pat", "sam"] as const)
+      for (const shownTo of ["owner", "parents"] as const) {
+        const f = await everybody();
+        const task = await add(f, "pat", { title: "Buy milk", dueDay: TODAY - 1 });
+        expect(await table(f)).toEqual([["Buy milk"], []]);
+        await move(f, task, who, shownTo);
+        expect([who, shownTo, await table(f)]).toEqual([who, shownTo, [[], []]]);
+        await move(f, task, who, "everyone");
+        expect(await table(f)).toEqual([["Buy milk"], []]);
+      }
+  });
+
+  it("a Parents' Meeting: neither the Task nor the next one of it comes to the table, also from a Child's own Project", async () => {
+    const f = await everybody();
+    await f.as.pat.mutation(api.parentsMeeting.start, {});
+    const { id: meeting } = (await f.as.pat.query(api.parentsMeeting.now, {}))!;
+    await f.as.pat.mutation(api.parentsMeeting.addLine, { meeting, place: IMPROVE, key: "line-key-1", kind: "decision", text: "x" });
+    const { task } = (await f.as.pat.mutation(api.parentsMeeting.makeTask, { meeting, line: "line-key-1", title: "Ask the teacher", dueDay: TODAY })) as { task: string };
+    await change(f, "pat", task, { repeats: WEEKLY });
+    expect(await table(f)).toEqual([[], []]);
+    await move(f, task, "sam", "owner");
+    expect((await read(f, task, "sam")).title).toBe("Ask the teacher");
+    expect(await table(f)).toEqual([[], []]);
+    await f.as.pat.mutation(api.tasks.tick, { taskId: task, done: true });
+    expect((await all(f.t)).map(({ status, dueDay }) => [status, dueDay])).toEqual([["done", TODAY], ["open", TODAY + 7]]);
+    expect(await table(f)).toEqual([[], []]);
+    // It comes once a Parent who was told where it came from shows it to everyone.
+    await move(f, (await newest(f.t))._id, "sam", "everyone");
+    expect(await table(f)).toEqual([[], ["Ask the teacher"]]);
+  });
+
+  it("a repeat: the next one is there as the one before it was", async () => {
+    const f = await everybody();
+    for (const [title, shownTo] of [["Water the plants", "everyone"], ["Pay the bill", "parents"]] as const) {
+      const task = await add(f, "pat", { title, shownTo, dueDay: TODAY - 1, repeats: WEEKLY });
+      await f.as.pat.mutation(api.tasks.tick, { taskId: task, done: true });
+    }
+    expect((await all(f.t)).filter(({ status }) => status === "open")).toHaveLength(2);
+    expect(await table(f)).toEqual([[], ["Water the plants"]]);
+  });
+
+  it("a Project Template: what it keeps is no Task, and a Project from it is shown as that Project is", async () => {
+    const f = await everybody();
+    const from = await project(f, "pat", "everyone");
+    await put(f, "one", { ownerId: f.ids.pat, projectId: from, dueDay: TODAY });
+    const before = await table(f);
+    expect(before).toEqual([[], ["one"]]);
+    expect(await f.as.pat.mutation(api.projectTemplates.save, { projectId: from, key: "key-save-1", name: "Trip", shownTo: "everyone", withDone: false, timeZone: "UTC" })).toEqual({ status: "applied" });
+    expect(await table(f)).toEqual(before);
+    const [template] = await f.t.run(async (ctx) => await ctx.db.query("projectTemplates").collect());
+    expect(await f.as.pat.mutation(api.projectTemplates.start, { templateId: template._id, version: 1, key: "key-start-1", name: "Trip", color: "teal", shownTo: "parents" })).toEqual({ status: "applied" });
+    const copy = await newest(f.t);
+    await f.t.run(async (ctx) => await ctx.db.patch("tasks", copy._id, { dueDay: TODAY, sortAt: TODAY * 1440 + 1439 }));
+    expect(copy.projectId).not.toBe(from);
+    expect(await table(f)).toEqual(before);
+  });
+
+  it("a Chore: the Task that became one is done, and the Chore is not named", async () => {
+    const f = await everybody();
+    const task = await add(f, "pat", { title: "Take out the bins", assigneeId: f.ids.sam, dueDay: TODAY - 1 });
+    await f.as.pat.mutation(api.tasks.makeChore, { taskId: task, version: 1, shownTo: "everyone", title: "Take out the bins", points: 5, timeZone: "UTC" });
+    expect(await table(f)).toEqual([[], []]);
+    const [made] = await f.t.run(async (ctx) => await ctx.db.query("chores").collect());
+    await f.t.run(async (ctx) => await ctx.db.patch("chores", made._id, { status: "done" }));
+    for (const who of PEOPLE) expect(await f.as[who].query(api.meetingParts.chores, {})).toEqual({ toConfirm: true, toGive: false });
   });
 });
 
