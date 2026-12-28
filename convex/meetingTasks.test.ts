@@ -253,6 +253,12 @@ describe("what the Meeting says of a Task", () => {
     for (const who of PEOPLE) expect(await agreed(h, who)).toEqual(none);
   });
 
+  it("comes with the days of the Meeting, by the next of which one is usually done", async () => {
+    const h = await held();
+    await h.as.pat.mutation(api.meetings.setDay, { weekday: 0, minutes: 17 * 60, timeZone: "America/Chicago", version: 0 });
+    for (const who of PEOPLE) expect((await agreed(h, who))!.days).toEqual({ weekday: 0, minutes: 17 * 60, timeZone: "America/Chicago", leftOut: [] });
+  });
+
   it("follows whoever sees its Project", async () => {
     const h = await held();
     const id = await made(h);

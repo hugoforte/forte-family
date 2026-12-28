@@ -323,6 +323,7 @@ describe("every function of the Family Meeting itself", () => {
     for (const meeting of ["", "never", f.ids.sam, itsItem, 7, undefined]) {
       expect(await refusal(f.as.sam.query(api.familyMeeting.record, { meeting } as never))).toBe(NO_SUCH_MEETING);
       expect(await refusal(f.as.sam.mutation(api.familyMeeting.lead, { meeting } as never))).toBe(NO_SUCH_MEETING);
+      expect(await f.as.sam.query(api.familyMeeting.tasks, { meeting } as never)).toBeNull();
     }
   });
 
@@ -337,6 +338,8 @@ describe("every function of the Family Meeting itself", () => {
     for (const who of PEOPLE) {
       expect((await now(f, who))?.id).toBe(f.on);
       expect(await past(f, who)).not.toContain(other);
+      expect(await f.as[who].query(api.familyMeeting.tasks, { meeting: other })).toBeNull();
+      expect(await refusal(f.as[who].mutation(api.familyMeeting.makeTask, { meeting: other, line: "line-of-other", title: "x" }))).toBe(NO_SUCH_MEETING);
       expect(await refusal(record(f, who, other))).toBe(NO_SUCH_MEETING);
       expect(await refusal(linesAt(f, who, other, "x-other"))).toBe(NO_SUCH_MEETING);
       expect(await refusal(f.as[who].mutation(api.familyMeeting.lead, { meeting: other }))).toBe(NO_SUCH_MEETING);

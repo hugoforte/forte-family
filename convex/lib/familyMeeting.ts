@@ -14,7 +14,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { Caller } from "./access";
 import { recordChangeIn } from "./activity";
 import { END, endOf, following, goesOn, IMPROVE, isFixedPlace, isUnderWay, LATE_LINE_MS, LOOK_BACK, MAX_ITEMS, MAX_LINES, mayChangeLine, parseLine, parseLineKey, START, type LineFields, type LineViewer } from "./familyMeetingRules";
-import { forgetAsksAbout, hasRoom, NO_SUCH_AGENDA_ITEM, openForEveryone, putOnAgenda, takeFromAgenda, viewerWith } from "./meetings";
+import { forgetAsksAbout, hasRoom, NO_SUCH_AGENDA_ITEM, openForEveryone, putOnAgenda, readMeetingDays, takeFromAgenda, viewerWith } from "./meetings";
 import { forgetTasksGivenTo, forgetTasksOfMeeting, hasTaskOf, isTaskOf, noteTaskOf, requireRoomForTask, tasksOfMeeting } from "./meetingTasks";
 import { FAMILY_KIND, newestMeeting } from "./meetingUnderWay";
 import { asObject, parseId, parseVersion } from "./parse";
@@ -66,11 +66,15 @@ async function writerOf(ctx: QueryCtx, caller: Caller): Promise<Seat> {
   return seat;
 }
 
-async function meetingOf(ctx: QueryCtx, raw: unknown): Promise<Meeting> {
+async function findMeeting(ctx: QueryCtx, raw: unknown): Promise<Meeting | null> {
   const { meeting } = asObject(raw);
   const id = typeof meeting === "string" ? ctx.db.normalizeId("meetings", meeting) : null;
   const row = id && (await ctx.db.get("meetings", id));
-  if (!row || row.kind !== FAMILY_KIND) throw new ConvexError(NO_SUCH_MEETING);
+  return row && row.kind === FAMILY_KIND ? row : null;
+}
+async function meetingOf(ctx: QueryCtx, raw: unknown): Promise<Meeting> {
+  const row = await findMeeting(ctx, raw);
+  if (!row) throw new ConvexError(NO_SUCH_MEETING);
   return row;
 }
 const isOn = (meeting: Meeting): boolean => isUnderWay(meeting, Date.now());
@@ -223,16 +227,18 @@ export async function readPast(ctx: QueryCtx, caller: Caller) {
 // and readLookBack how each one stands.
 
 // Who agreed to do what, in the order in which it was said, and the lines for which a
-// Parent is asked. `add` is what Access says to one more. Null for whoever has no Access to
-// Tasks.
+// Parent is asked. `add` is what Access says to one more, and `days` when the next Meeting
+// is, by which one is usually done. Null for whoever has no Access to Tasks, and
+// once the Meeting is no more: a form on a phone can still ask then.
 export async function readTasks(ctx: QueryCtx, caller: Caller, raw: unknown) {
   await seatOf(ctx, caller);
-  const meeting = await meetingOf(ctx, raw);
+  const meeting = await findMeeting(ctx, raw);
   const add = await mayAddTasks(ctx, caller);
-  if (add === null) return null;
-  const came = await tasksOfMeeting(ctx, meeting._id);
+  if (!meeting || add === null) return null;
+  const [came, days] = [await tasksOfMeeting(ctx, meeting._id), await readMeetingDays(ctx)];
   return {
     add,
+    ...(days && { days }),
     tasks: came.flatMap(({ line, task }) => (task ? [{ id: task._id as string, line, title: task.title, dueDay: task.dueDay, dueMinutes: task.dueMinutes, timeZone: task.timeZone, ...(task.who && { who: task.who }) }] : [])),
     asked: came.flatMap(({ line, task }) => (task ? [] : [line])),
   };
