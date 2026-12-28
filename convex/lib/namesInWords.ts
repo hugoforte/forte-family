@@ -4,7 +4,8 @@
 
 export const firstName = (name: string): string => name.trim().split(/\s+/)[0];
 
-const wordsOf = (text: string) => ` ${(text.normalize("NFC").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(" ")} `;
+// Without accents: "Zoe" is typed for Zoë as well.
+const wordsOf = (text: string) => ` ${(text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(" ")} `;
 
 // By their first name, also one of two parts, as "Anna-Lena" is, when they are side by side.
 // "Robins room" is about Robin too.
