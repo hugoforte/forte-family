@@ -184,6 +184,19 @@ describe("Tasks from before that are still open", () => {
     expect(await coming(f)).toEqual({ titles: ["Sam's party"], more: false });
   });
 
+  it("are not named among those of today either, when their time may be over by now", async () => {
+    const f = await everybody();
+    const at = (dueDay: number, title: string) => put(f, title, { ...everyones(f), title, dueDay, dueMinutes: 8 * 60, timeZone: "UTC" });
+    await at(TODAY, "Sam hands in the form");
+    for (const who of PEOPLE) expect(await coming(f, who)).toBeNull();
+    await at(TODAY, "Hand in the form");
+    await at(TODAY + 1, "Sam packs the bag");
+    expect(await coming(f)).toEqual({ titles: ["Hand in the form", "Sam packs the bag"], more: false });
+    // Tomorrow by its own clock is today by that of the phone.
+    await put(f, "Robin calls", { ...everyones(f), title: "Robin calls", dueDay: TODAY + 1, dueMinutes: 60, timeZone: "Asia/Tokyo" });
+    expect((await coming(f))?.titles).not.toContain("Robin calls");
+  });
+
   it(`are at most ${MOST_LATE}, and the answer says that there are more, not how many`, async () => {
     const f = await everybody();
     for (let i = 0; i < MOST_LATE; i++) await put(f, `${i}`, { ...everyones(f), dueDay: TODAY - 1 - i });

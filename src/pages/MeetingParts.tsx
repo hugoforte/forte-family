@@ -11,8 +11,8 @@ import { PART_NAMES, WEEK_NAME } from "../lib/meetings";
 export const MEETING_PARTS_PATH = "/meetings/parts";
 
 const SAYS: Record<Part, string> = {
-  coming: "Tasks for everyone that are due today or in the next 7 days, with no name.",
-  late: "The newest Tasks for everyone whose day is over, at most five, with no name. One that has the first name of a Member in its words is left out.",
+  coming: "Tasks for everyone that are due today or in the next 7 days. It does not say whose they are, but the words of one may have a name. One like that is left out when it is for a time today.",
+  late: "The newest Tasks for everyone whose day is over, at most five. It does not say whose they are, and one that has the first name of a Member in its words is left out.",
   chores: "That a Parent has something to confirm or to give. It does not say what, whose, or how much. In a small Family the others may guess who it is about.",
   shopping: "How many things are on it.",
 };

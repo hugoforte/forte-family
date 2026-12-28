@@ -672,19 +672,27 @@ export const MOST_COMING = 10;
 // The page shows fewer, and leaves out those that this Meeting has looked back at.
 export const MOST_LATE = 12;
 
-// Those due today and in the days ahead, the soonest first.
-export const comingForEveryone = async (ctx: QueryCtx, asking: Caller, { day, timeZone }: AtTable): Promise<TasksAtTable | null> =>
-  await dueForEveryone(ctx, asking, timeZone, { first: day, last: day + DAYS_AHEAD, order: "asc", most: MOST_COMING });
-
-// Those of the days before today, the newest first. One whose title names a Member is left
-// out: beside the day that is over it would say who did not do something.
-export async function lateForEveryone(ctx: QueryCtx, asking: Caller, { day, timeZone }: AtTable): Promise<TasksAtTable | null> {
+// Whether a title names nobody. Beside a time that is over it would say who did not do
+// something.
+async function namesNobody(ctx: QueryCtx): Promise<(task: Doc<"tasks">) => boolean> {
   const names = (await allMembers(ctx)).map(({ name }) => name);
-  return await dueForEveryone(ctx, asking, timeZone, { first: 0, last: day - 1, order: "desc", most: MOST_LATE }, ({ title }) => !namesMember(title, names));
+  return ({ title }) => !namesMember(title, names);
 }
 
+// Those due today and in the days ahead, the soonest first. One for a time today that names
+// a Member is left out, before that time too: nothing reads this again when it is over.
+export async function comingForEveryone(ctx: QueryCtx, asking: Caller, { day, timeZone }: AtTable): Promise<TasksAtTable | null> {
+  const isNobodys = await namesNobody(ctx);
+  const mayBeOver = (task: Doc<"tasks">) => task.dueMinutes !== undefined && dueIn(task, timeZone)?.day === day;
+  return await dueForEveryone(ctx, asking, timeZone, { first: day, last: day + DAYS_AHEAD, order: "asc", most: MOST_COMING }, (task) => !mayBeOver(task) || isNobodys(task));
+}
+
+// Those of the days before today, the newest first, but for each one that names a Member.
+export const lateForEveryone = async (ctx: QueryCtx, asking: Caller, { day, timeZone }: AtTable): Promise<TasksAtTable | null> =>
+  await dueForEveryone(ctx, asking, timeZone, { first: 0, last: day - 1, order: "desc", most: MOST_LATE }, await namesNobody(ctx));
+
 type Due = { first: number; last: number; order: Order; most: number };
-async function dueForEveryone(ctx: QueryCtx, asking: Caller, timeZone: string, { first, last, order, most }: Due, isWanted: (task: Doc<"tasks">) => boolean = () => true): Promise<TasksAtTable | null> {
+async function dueForEveryone(ctx: QueryCtx, asking: Caller, timeZone: string, { first, last, order, most }: Due, isWanted: (task: Doc<"tasks">) => boolean): Promise<TasksAtTable | null> {
   if ((await viewerOf(ctx, asking)).level === "off") return null;
   // Another clock can show one with a time a day earlier or later than its own does.
   const [from, until] = [(first - 1) * DAY_MINUTES, (last + 2) * DAY_MINUTES - 1];
