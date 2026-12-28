@@ -12,7 +12,7 @@ name: Playwright E2E
 # (scripts/e2e/local.mjs): each call to a preview counts against the monthly quota
 # of the whole Convex team, which the Family's app lives on too.
 #   e2e-members: signed in as the test Parent and the test Child, apart and
-#   together, and with the line lost.
+#   together, and with the line lost. Then signing out, and in again.
 #   e2e-phones: every page on a small phone, a large one, and in the browser
 #   of an iPhone.
 # After a push to main, and weekly, production-smoke checks production
@@ -182,9 +182,9 @@ jobs:
         run: npx playwright install --with-deps chromium
       # The backend's files hold the staging key while it runs. They are in
       # node_modules/.cache, which no step caches or uploads.
-      - name: Run the Parent and Child tests
+      - name: Run the Parent and Child tests, and those of a sign-out
         if: env.HAS_E2E == 'true'
-        run: node scripts/e2e/local.mjs --project=parent --project=child --project=family
+        run: node scripts/e2e/local.mjs --project=parent --project=child --project=family --project=sign-out
         env:
           WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY }}
           E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}

@@ -153,6 +153,8 @@ describe("syncDevice", () => {
 });
 
 describe("forgetDeviceOnSignOut", () => {
+  afterEach(() => localStorage.clear());
+
   it("forgets who turned notifications on here before telling the server", async () => {
     rememberDeviceOwner("member-me");
     fakeBrowser(fakeSubscription("https://push.example.org/old", keyBytes(KEY)));
@@ -160,19 +162,65 @@ describe("forgetDeviceOnSignOut", () => {
       expect(localStorage.getItem("forteFamily.pushOwner")).toBeNull();
       return true;
     });
-    await forgetDeviceOnSignOut(forget);
+    await forgetDeviceOnSignOut("member-me", forget);
     expect(forget).toHaveBeenCalled();
   });
 
   it("drops the browser's subscription only when it was the Member's", async () => {
     const existing = fakeSubscription("https://push.example.org/old", keyBytes(KEY));
     fakeBrowser(existing);
-    await forgetDeviceOnSignOut(async () => false);
+    await forgetDeviceOnSignOut("member-me", async () => false);
     expect(existing.unsubscribe).not.toHaveBeenCalled();
     const forget = vi.fn(async () => true);
-    await forgetDeviceOnSignOut(forget);
+    await forgetDeviceOnSignOut("member-me", forget);
     expect(forget).toHaveBeenCalledWith({ endpoint: "https://push.example.org/old" });
     expect(existing.unsubscribe).toHaveBeenCalled();
+  });
+
+  // The server goes on sending what is for the Member who left, and whoever is
+  // next would read it.
+  it.each([
+    ["drops the subscription that the Member turned on here", "member-me", 1],
+    ["leaves one alone that another Member turned on here", "member-theo", 0],
+    ["leaves one alone when the device does not say whose it is", null, 0],
+  ])("%s, when the server does not hear of it, and does not wait for the browser", async (_, owner, times) => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      localStorage.clear();
+      if (owner) rememberDeviceOwner(owner);
+      const existing = fakeSubscription("https://push.example.org/old", keyBytes(KEY));
+      existing.unsubscribe.mockReturnValue(new Promise(() => {}));
+      fakeBrowser(existing);
+      const failed = expect(forgetDeviceOnSignOut("member-me", () => new Promise<boolean>(() => {}))).rejects.toThrow(`within ${SIGN_OUT_WAIT_MS} ms`);
+      await vi.advanceTimersByTimeAsync(SIGN_OUT_WAIT_MS);
+      await failed;
+      expect(existing.unsubscribe).toHaveBeenCalledTimes(times);
+      expect(localStorage.getItem("forteFamily.pushOwner")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // Another tab may turn them on while this one waits for the server.
+  it.each([
+    ["leaves the subscription to another Member who turned notifications on meanwhile", "member-theo", "fails", 0],
+    ["leaves the subscription to another Member who turned notifications on meanwhile", "member-theo", "hears of it", 0],
+    ["drops it when the Member who leaves turned them on again meanwhile", "member-me", "fails", 1],
+    ["drops it when the Member who leaves turned them on again meanwhile", "member-me", "hears of it", 1],
+  ])("%s (%s), when the server %s", async (_, next, how, times) => {
+    localStorage.clear();
+    rememberDeviceOwner("member-me");
+    const existing = fakeSubscription("https://push.example.org/old", keyBytes(KEY));
+    fakeBrowser(existing);
+    const done = forgetDeviceOnSignOut("member-me", async () => {
+      rememberDeviceOwner(next);
+      if (how === "fails") throw new Error("no answer");
+      return true;
+    });
+    await (how === "fails" ? expect(done).rejects.toThrow("no answer") : done);
+    expect(existing.unsubscribe).toHaveBeenCalledTimes(times);
+    expect(localStorage.getItem("forteFamily.pushOwner")).toBe(times ? null : next);
   });
 
   it("gives up waiting on a server that does not answer, as when offline", async () => {
@@ -180,7 +228,7 @@ describe("forgetDeviceOnSignOut", () => {
     try {
       const existing = fakeSubscription("https://push.example.org/old", keyBytes(KEY));
       fakeBrowser(existing);
-      const done = forgetDeviceOnSignOut(() => new Promise<boolean>(() => {}));
+      const done = forgetDeviceOnSignOut("member-me", () => new Promise<boolean>(() => {}));
       const failed = expect(done).rejects.toThrow(`within ${SIGN_OUT_WAIT_MS} ms`);
       await vi.advanceTimersByTimeAsync(SIGN_OUT_WAIT_MS);
       await failed;

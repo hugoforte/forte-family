@@ -6,8 +6,9 @@
 //
 //   npm run test:e2e:local -- --project=parent
 //
-// The arguments go to Playwright. Without a --project it runs all but the ones for
-// a deployment and the one on trial. It needs WORKOS_API_KEY (the staging
+// The arguments go to Playwright. Without a --project it runs those of
+// local-projects.mjs: all but sign-out, the ones for a deployment and the one on
+// trial. It needs WORKOS_API_KEY (the staging
 // environment's), E2E_PASSWORD and VITE_WORKOS_CLIENT_ID, the last one also from
 // .env.local.
 //
