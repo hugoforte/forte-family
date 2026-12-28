@@ -49,6 +49,7 @@ import { MAX_OPEN_OF_ONE } from "./lib/meetingRules";
 import { AFTER_THE_MEETING_MS, NO_AGENT, NO_SUCH_AGENDA_ITEM } from "./lib/meetings";
 import { describeActivity } from "../src/lib/activity";
 import { NO_SUCH_TASK } from "./lib/taskAccess";
+import { ASK_FIRST } from "./lib/tasks";
 import { everybody, NOBODY, NOW, PEOPLE, put, refusal, TODAY, type As, type Family, type Person } from "./test.tasks";
 
 const MINUTE = 60_000;
@@ -196,7 +197,8 @@ const CALLS: Record<string, Call> = {
   "makeTask, for a Parent": { ...changing("makeTask", ({ ids }) => ({ line: "line-of-robin", title: "new-word", assigneeId: ids.alex })), ...CHANGE, leader: "proposed", sibling: "proposed" },
   "makeTask, of a line that is one": { ...changing("makeTask", { line: "line-of-sam", title: "new-word" }), ...CHANGE, parent: "already", leader: "already", sibling: "already" },
   "makeTask, of a past line whose Task is Private now": { ...changing("makeTask", { line: "line-past", title: "new-word" }, "past"), ...AFTER },
-  "takeBackTask": { ...changing("takeBackTask", ({ task }) => ({ task })), ...CHANGE, parent: no(NO_SUCH_TASK), sibling: no(NO_SUCH_TASK) },
+  // The Task that Sam added is for Robin, so Sam alone does not delete it.
+  "takeBackTask": { ...changing("takeBackTask", ({ task }) => ({ task })), ...CHANGE, parent: no(NO_SUCH_TASK), leader: no(ASK_FIRST), sibling: no(NO_SUCH_TASK) },
   "remove, the one under way": { ...changing("remove", { keepsItems: true }), ...AFTER, parent: no(END_IT_FIRST) },
 };
 

@@ -135,6 +135,8 @@ export async function taskForEveryone(ctx: QueryCtx, id: Doc<"tasks">["_id"]): P
   if (!found) return null;
   const { _id, title, assigneeId, dueDay, dueMinutes, timeZone, status } = found.task;
   const who = assigneeId && (await ctx.db.get("members", assigneeId))?.name;
+  // Of somebody who left. Until it is Anyone's (releaseTasksOf in tasks.ts) nobody is told.
+  if (assigneeId && who === undefined) return null;
   const stands = status !== "done" ? "open" : (await isChoreNow(ctx, found.task)) ? "chore" : "done";
   return { _id, title, assigneeId, dueDay, dueMinutes, timeZone, ...(who && { who }), stands };
 }

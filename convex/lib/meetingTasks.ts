@@ -60,31 +60,73 @@ export async function requireRoomForTask(ctx: MutationCtx, meetingId: Id<"meetin
   if (left >= MAX_ACTION_ITEMS) throw new ConvexError(`At most ${MAX_ACTION_ITEMS} Tasks come of one Meeting. Add this one under Tasks`);
 }
 
-type Made = { taskId: Id<"tasks"> } | { proposalId: Id<"proposals"> };
+// The Task, or the Proposal for it, with what the Activity `said` of that.
+export type Made = ({ taskId: Id<"tasks"> } | { proposalId: Id<"proposals"> }) & { said: Id<"activity">[] };
 export async function noteTaskOf(ctx: MutationCtx, { meetingId, key, place }: { meetingId: Id<"meetings">; key: string; place: string }, made: Made): Promise<void> {
   await ctx.db.insert("meetingTasks", { meetingId, line: key, place, ...made });
 }
 
-// A Parent said yes, and the Task is there. Most Proposals for a Task came of no Meeting,
-// and the Meeting can be deleted by now.
-export async function noteTaskOfAsk(ctx: MutationCtx, proposalId: Id<"proposals">, taskId: Id<"tasks">): Promise<void> {
-  const row = await ctx.db
+// --- What Tasks tells of one. ------------------------------------------------------------
+//
+// Most Tasks came of no Meeting, and then there is nothing to note.
+
+const rowOfTask = async (ctx: QueryCtx, taskId: Id<"tasks">): Promise<Row | null> =>
+  await ctx.db
+    .query("meetingTasks")
+    .withIndex("by_task", (q) => q.eq("taskId", taskId))
+    .unique();
+const rowOfAsk = async (ctx: QueryCtx, proposalId: Id<"proposals">): Promise<Row | null> =>
+  await ctx.db
     .query("meetingTasks")
     .withIndex("by_proposal", (q) => q.eq("proposalId", proposalId))
     .unique();
+
+// A Parent said yes, and the Task is there. The Meeting can be deleted by now.
+export async function noteTaskOfAsk(ctx: MutationCtx, proposalId: Id<"proposals">, taskId: Id<"tasks">): Promise<void> {
+  const row = await rowOfAsk(ctx, proposalId);
   if (row) await ctx.db.patch("meetingTasks", row._id, { taskId });
 }
 
-// What came of the lines at a place, but for those of the lines that stay: the Tasks that
-// everyone sees, and each Proposal for one, also one that is decided. Without a Task that is
-// Private now, of which nobody is told. `isThere` while the Meeting says something of it.
-export type CameAt = Pick<Row, "_id" | "taskId" | "proposalId"> & { isThere: boolean };
+// The Activity says something of the Task, by its title.
+export async function noteSaid(ctx: MutationCtx, taskId: Id<"tasks">, activityId: Id<"activity">): Promise<void> {
+  const row = await rowOfTask(ctx, taskId);
+  if (row) await ctx.db.patch("meetingTasks", row._id, { said: [...(row.said ?? []), activityId] });
+}
+
+// The same of a Proposal: the one for the Task, or one about it.
+export async function noteAsk(ctx: MutationCtx, proposalId: Id<"proposals">, taskId: Id<"tasks"> | null, activityId: Id<"activity">): Promise<void> {
+  const row = taskId ? await rowOfTask(ctx, taskId) : await rowOfAsk(ctx, proposalId);
+  if (row) await ctx.db.patch("meetingTasks", row._id, { said: [...(row.said ?? []), activityId], asks: [...new Set([...(row.asks ?? []), proposalId])] });
+}
+
+// Somebody did something with it that makes no version, so whoever made it does not take it
+// back any more.
+export async function noteWantedOf(ctx: MutationCtx, taskId: Id<"tasks">): Promise<void> {
+  const row = await rowOfTask(ctx, taskId);
+  if (row) await ctx.db.patch("meetingTasks", row._id, { isWanted: true });
+}
+export const isWanted = async (ctx: QueryCtx, taskId: Id<"tasks">): Promise<boolean> => (await rowOfTask(ctx, taskId))?.isWanted === true;
+
+// Whoever had to do it left, and it is for Anyone from then on. In the Meeting that would be
+// the trace of them, so it is not there any more.
+export async function forgetTask(ctx: MutationCtx, taskId: Id<"tasks">): Promise<void> {
+  const row = await rowOfTask(ctx, taskId);
+  if (row) await ctx.db.delete("meetingTasks", row._id);
+}
+
+// --- When its words go. ------------------------------------------------------------------
+
+// What came of the lines at a place, but for those of the lines that stay. `taskId` is a
+// Task that everyone sees, and one that is Private now is absent there, because nobody is
+// told of it. `isThere` while the Meeting says something of it, and `isAsked` when that is
+// only that a Parent is asked. The rest is all that has a title of it.
+export type CameAt = Pick<Row, "_id" | "line" | "taskId" | "proposalId" | "said" | "asks"> & { isThere: boolean; isAsked: boolean };
 export async function tasksAt(ctx: QueryCtx, meetingId: Id<"meetings">, place: string, staying: ReadonlySet<string>): Promise<CameAt[]> {
   const rows = (await rowsOf(ctx, meetingId)).filter((row) => row.place === place && !staying.has(row.line));
   return await Promise.all(
     rows.map(async (row) => {
       const came = await cameOf(ctx, row);
-      return { _id: row._id, taskId: came?.task?._id, proposalId: row.proposalId, isThere: came !== undefined };
+      return { ...row, taskId: came?.task?._id, isThere: came !== undefined, isAsked: came?.task === null };
     }),
   );
 }
@@ -100,16 +142,4 @@ export async function isTaskOf(ctx: QueryCtx, meetingId: Id<"meetings">, taskId:
 // The Meeting is deleted. The Tasks stay.
 export async function forgetTasksOfMeeting(ctx: MutationCtx, meetingId: Id<"meetings">): Promise<void> {
   for (const { _id } of await rowsOf(ctx, meetingId)) await ctx.db.delete("meetingTasks", _id);
-}
-
-// Those of the last weeks, and not all of them: to remove a Member is one change, and one
-// change may ask the database only so often.
-const NEWEST = 4 * MAX_ACTION_ITEMS;
-// A Member is about to leave. What was theirs to do is for Anyone from then on, and in the
-// Meeting that would be the trace of them: so it is not there any more.
-export async function forgetTasksGivenTo(ctx: MutationCtx, memberId: Id<"members">): Promise<void> {
-  for (const { _id, taskId } of await ctx.db.query("meetingTasks").order("desc").take(NEWEST)) {
-    const task = taskId && (await taskForEveryone(ctx, taskId));
-    if (task && task.assigneeId === memberId) await ctx.db.delete("meetingTasks", _id);
-  }
 }

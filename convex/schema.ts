@@ -1188,9 +1188,16 @@ export default defineSchema({
     // The Task, the Proposal for it that waits for a Parent, or both after a yes.
     taskId: v.optional(v.id("tasks")),
     proposalId: v.optional(v.id("proposals")),
+    // What else has its title: the lines of the Activity and the Proposals about it. By their
+    // ids, because another Task can have the same.
+    said: v.optional(v.array(v.id("activity"))),
+    asks: v.optional(v.array(v.id("proposals"))),
+    // Somebody wanted it since, which its version does not say (lib/taskImports.ts).
+    isWanted: v.optional(v.literal(true)),
   })
     .index("by_meeting_line", ["meetingId", "line"])
-    .index("by_proposal", ["proposalId"]),
+    .index("by_proposal", ["proposalId"])
+    .index("by_task", ["taskId"]),
 
   // Access a Parent set, one row per subject and Area. No row means the
   // default (lib/access.ts). A Parent's own Access is always Act and has no

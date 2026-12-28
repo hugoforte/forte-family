@@ -9,7 +9,7 @@ import { CAME_SINCE, END_IT_FIRST, NO_SUCH_LINE, ONLY_A_PARENT_AFTER, ONLY_A_PAR
 import { END, IMPROVE, LATE_LINE_MS, LOOK_BACK, MAX_ACTION_ITEMS, SILENT_MS } from "./lib/familyMeetingRules";
 import { NO_SUCH_TASK } from "./lib/taskAccess";
 import { MAX_OPEN_TASKS, MAX_TASK_TITLE } from "./lib/taskRules";
-import { TOUCHED } from "./lib/tasks";
+import { ASK_FIRST, TOUCHED } from "./lib/tasks";
 import { add, approve, change, everybody, NOW, PEOPLE, put, putProject, read, refusal, setAccess, TODAY, waiting, lines as activity, type Family, type Person } from "./test.tasks";
 
 const MINUTE = 60_000;
@@ -181,6 +181,20 @@ describe("a line that becomes a Task", () => {
     await made(h, "pat", { line: "line-key-2" });
   });
 
+  it("can be made for as long as the record of the Meeting says, to whoever that ends for", async () => {
+    const h = await held();
+    const until = async (who: Person) => (await h.as[who].query(api.familyMeeting.record, { meeting: h.meeting })).mayMakeUntil;
+    // While it is under way whoever writes may, and a Parent always.
+    for (const who of PEOPLE) expect([who, await until(who)]).toEqual([who, undefined]);
+    await end(h);
+    const { endedAt } = (await rows(h, "meetings"))[0];
+    for (const who of PEOPLE) expect([who, await until(who)]).toEqual([who, ["sam", "robin"].includes(who) ? endedAt! + LATE_LINE_MS : undefined]);
+    await h.as.pat.mutation(api.access.set, { subject: { kind: "member", memberId: h.ids.sam }, area: "meetings", level: "suggest" });
+    expect(await until("sam")).toBeUndefined();
+    vi.setSystemTime(endedAt! + LATE_LINE_MS);
+    expect(await until("robin")).toBeUndefined();
+  });
+
   it(`is one of at most ${MAX_ACTION_ITEMS} of a Meeting, and those that are gone or Private do not count`, async () => {
     const h = await held();
     const ids: string[] = [];
@@ -230,6 +244,24 @@ describe("the Undo of it", () => {
       expect([what, await refusal(takeBack(h, id))]).toEqual([what, TOUCHED]);
       expect([what, (await rows(h, "tasks")).length]).toEqual([what, 1]);
     }
+  });
+
+  it("takes back nothing that was done and is open again: somebody wants it", async () => {
+    const h = await held();
+    const id = await made(h, "pat", { assigneeId: h.ids.robin });
+    await tick(h, id, "robin");
+    await tick(h, id, "robin", false);
+    expect(await refusal(takeBack(h, id))).toBe(TOUCHED);
+    expect(await titles(h)).toEqual(["Call the dentist"]);
+  });
+
+  it("says no, and asks nobody, once whoever made it may only suggest", async () => {
+    const h = await held();
+    const id = await made(h, "sam", { assigneeId: h.ids.sam });
+    await setAccess(h, "sam", "suggest");
+    expect(await refusal(takeBack(h, id, "sam"))).toBe(ASK_FIRST);
+    expect(await waiting(h)).toEqual([]);
+    expect(await titles(h)).toEqual(["Call the dentist"]);
   });
 });
 
@@ -315,6 +347,30 @@ describe("what the Meeting says of a Task", () => {
     expect((await rows(h, "tasks")).map(({ title, assigneeId, ownerId }) => [title, assigneeId, ownerId])).toEqual([["For Sam", undefined, h.ids.pat], ["By Sam", undefined, h.ids.pat]]);
   });
 
+  it("goes with them also when not everyone saw it just then, or so many others came after it", async () => {
+    const h = await held();
+    const hidden = await made(h, "pat", { assigneeId: h.ids.alex, title: "Hidden" });
+    await made(h, "pat", { line: "line-key-2", assigneeId: h.ids.alex, title: "Long ago" });
+    await change(h, "pat", hidden, { shownTo: "parents" });
+    const other = await put(h, "other", { ownerId: h.ids.pat, shownTo: "everyone" });
+    await h.t.run(async (ctx) => {
+      const elsewhere = await ctx.db.insert("meetings", { kind: "family", startedAt: NOW - WEEK, lastChangeAt: NOW - WEEK, endedAt: NOW - WEEK, current: END, step: 1 });
+      for (let i = 0; i < 4 * MAX_ACTION_ITEMS; i++) await ctx.db.insert("meetingTasks", { meetingId: elsewhere, line: `line-of-old-${i}`, place: IMPROVE, taskId: other });
+    });
+    await h.as.pat.mutation(api.members.remove, { memberId: h.ids.alex });
+    await change(h, "pat", hidden, { shownTo: "everyone" });
+    expect(await titles(h)).toEqual([]);
+  });
+
+  it("is nothing from the moment that they leave, also while their Tasks still wait to become Anyone's", async () => {
+    const h = await held();
+    const id = await made(h, "pat", { assigneeId: h.ids.sam });
+    await h.t.run(async (ctx) => await ctx.db.delete("members", h.ids.sam));
+    expect(await titles(h)).toEqual([]);
+    expect(await lookBack(h)).toBeNull();
+    expect(await rows(h, "tasks")).toMatchObject([{ _id: id, assigneeId: h.ids.sam }]);
+  });
+
   it("stays when its line is deleted, and when the Meeting is deleted the Task alone stays", async () => {
     const h = await held();
     const id = await made(h);
@@ -330,7 +386,7 @@ describe("what the Meeting says of a Task", () => {
 });
 
 describe("a Task of what the Family keeps no words of", () => {
-  const keepNone = async (h: Held, tasks?: string[], who: Person = "pat") => await h.as[who].mutation(api.familyMeeting.keepNoWords, { meeting: h.meeting, item: "a-item", ...(tasks && { tasks }) });
+  const keepNone = async (h: Held, tasks?: string[], who: Person = "pat", asks: string[] = []) => await h.as[who].mutation(api.familyMeeting.keepNoWords, { meeting: h.meeting, item: "a-item", ...(tasks && { tasks }), asks, keepsTasks: false });
   const decide = async (h: Held, key: string) => await h.as.pat.mutation(api.familyMeeting.addLine, { meeting: h.meeting, place: "a-item", key, kind: "decision", text: "Decided" });
   // Every word that the backend has, in any table.
   const all = async ({ t }: Family) => await t.run(async (ctx) => JSON.stringify(await Promise.all((["tasks", "taskDetails", "taskRepeats", "meetingTasks", "meetingLines", "meetingItems", "agendaItems", "proposals", "activity", "taskReminders", "chores"] as const).map(async (table) => await ctx.db.query(table).collect()))));
@@ -362,10 +418,59 @@ describe("a Task of what the Family keeps no words of", () => {
     await change(h, "robin", given, { title: "See the dentist" });
     const ids = (await agreed(h))!.tasks.map(({ id }) => id);
     expect(ids).toHaveLength(2);
-    await keepNone(h, ids);
+    await keepNone(h, ids, "pat", ["line-key-4"]);
     expect(await all(h)).not.toMatch(/dentist|word"/i);
     expect(await waiting(h)).toEqual([]);
     expect(await activity(h)).toEqual(expect.arrayContaining(["Pat gave Sam a Task", "Pat deleted a Task of which the Family keeps no words"]));
+  });
+
+  it("leaves none of a question about it that a Parent decided, nor of a title that it had before", async () => {
+    const h = await held();
+    const id = await made(h, "pat", { assigneeId: h.ids.sam });
+    await change(h, "robin", id, { title: "See the dentist", notes: "The dentist is kind" });
+    await approve(h);
+    await change(h, "pat", id, { title: "Go there", notes: undefined, assigneeId: h.ids.alex });
+    // One that a Parent says no to, and one that nobody is left to say yes to.
+    await change(h, "sam", id, { title: "No dentist" });
+    await approve(h, false);
+    await change(h, "sam", id, { title: "Another dentist" });
+    await change(h, "pat", id, { shownTo: "parents" });
+    await change(h, "pat", id, { shownTo: "everyone" });
+    expect(await all(h)).toMatch(/dentist/i);
+    await keepNone(h, [id]);
+    expect(await all(h)).not.toMatch(/dentist|Go there/i);
+    expect(await h.t.run(async (ctx) => await ctx.db.query("proposals").collect())).toEqual([]);
+  });
+
+  it("leaves none when somebody deleted it under Tasks before, or took it back", async () => {
+    const h = await held();
+    const id = await made(h, "pat", { assigneeId: h.ids.sam });
+    await change(h, "robin", id, { notes: "Of the dentist" });
+    await h.as.alex.mutation(api.tasks.remove, { taskId: id, version: 1 });
+    await takeBack(h, await made(h, "pat", { line: "line-key-2", assigneeId: h.ids.sam, title: "A dentist" }));
+    expect(await all(h)).toMatch(/dentist/i);
+    await keepNone(h, []);
+    expect(await all(h)).not.toMatch(/dentist/i);
+    expect(await activity(h)).toEqual(expect.arrayContaining(["Alex deleted a Task", "Pat deleted a Task", "Pat gave Sam a Task"]));
+  });
+
+  it("leaves none however much the Activity says of everything else since the Meeting began", async () => {
+    const h = await held();
+    await h.t.run(async (ctx) => {
+      for (let i = 0; i < 1001; i++) await ctx.db.insert("activity", { action: "member.added", summary: `Other ${i}` });
+    });
+    const id = await made(h, "pat", { assigneeId: h.ids.sam });
+    await keepNone(h, [id]);
+    expect(await all(h)).not.toMatch(/dentist/i);
+  });
+
+  it("changes nothing that the Activity says of another Task with the same title", async () => {
+    const h = await held();
+    await add(h, "pat", { title: "Call the dentist", assigneeId: h.ids.robin });
+    const id = await made(h, "pat", { assigneeId: h.ids.sam });
+    await keepNone(h, [id]);
+    expect(await activity(h)).toEqual(expect.arrayContaining(["Pat gave Robin the Task Call the dentist", "Pat gave Sam a Task"]));
+    expect((await rows(h, "tasks")).map(({ title }) => title)).toEqual(["Call the dentist"]);
   });
 
   // Each question to a Parent about it, and what the Activity says of that afterwards.
@@ -468,11 +573,28 @@ describe("a Task of what the Family keeps no words of", () => {
     const id = await made(h);
     const second = await made(h, "robin", { line: "line-key-2" });
     for (const named of [undefined, [], [id], [id, "never"], [id, second, "never"]]) expect([named, await refusal(keepNone(h, named))]).toEqual([named, CAME_SINCE]);
+    // Neither does it go, or its question to a Parent, for a page that was told of no such thing.
+    await write(h, "line-key-3");
+    await make(h, "sam", { line: "line-key-3", assigneeId: h.ids.robin });
+    for (const asks of [[], ["line-key-2"], ["line-key-3", "never"]]) expect([asks, await refusal(keepNone(h, [id, second], "pat", asks))]).toEqual([asks, CAME_SINCE]);
+    const toldOfNone = { meeting: h.meeting, item: "a-item", tasks: [id, second], keepsTasks: false };
+    expect(await refusal(h.as.pat.mutation(api.familyMeeting.keepNoWords, toldOfNone))).toBe(CAME_SINCE);
+    expect(await waiting(h)).toHaveLength(1);
+    await approve(h, false);
     expect(await titles(h)).toHaveLength(2);
-    expect(await h.as.pat.query(api.familyMeeting.lines, { meeting: h.meeting, place: "a-item" })).toHaveLength(2);
+    expect(await h.as.pat.query(api.familyMeeting.lines, { meeting: h.meeting, place: "a-item" })).toHaveLength(3);
     expect(await refusal(keepNone(h, "all" as never))).toMatch(/list/);
     await keepNone(h, [second, id]);
     expect(await titles(h)).toEqual([]);
+  });
+
+  it("stays, and its question to a Parent too, when whoever presses does not say that it goes", async () => {
+    const h = await held();
+    const id = await made(h);
+    await make(h, "sam", { line: "line-key-2", assigneeId: h.ids.robin });
+    await h.as.pat.mutation(api.familyMeeting.keepNoWords, { meeting: h.meeting, item: "a-item", tasks: [id] });
+    expect(await titles(h)).toEqual(["Call the dentist"]);
+    expect(await waiting(h)).toHaveLength(1);
   });
 
   it("stays when not everyone sees it any more, and nobody is told that there is one", async () => {
@@ -481,9 +603,30 @@ describe("a Task of what the Family keeps no words of", () => {
     await change(h, "robin", id, { shownTo: "owner" });
     expect(await keepNone(h, [])).toEqual({ status: "applied" });
     expect(await rows(h, "tasks")).toHaveLength(1);
+    expect(await read(h, id, "robin")).toMatchObject({ title: "Call the dentist" });
     // It is not of this Meeting any more either, also when everyone sees it again.
     await change(h, "robin", id, { shownTo: "everyone" });
     expect(await titles(h)).toEqual([]);
+  });
+
+  it("takes along what everyone read of it before it was hidden, but no question that still waits", async () => {
+    const h = await held();
+    const id = await made(h, "pat", { assigneeId: h.ids.alex });
+    await change(h, "robin", id, { notes: "The dentist is kind" });
+    await approve(h, false);
+    await change(h, "pat", id, { shownTo: "parents" });
+    // Only a Child asks for something, and none sees it: one from the time between two changes.
+    const waits = await h.t.run(async (ctx) => {
+      const { _id, _creationTime, ...declined } = (await ctx.db.query("proposals").first())!;
+      const proposalId = await ctx.db.insert("proposals", { ...declined, status: "pending" });
+      const row = (await ctx.db.query("meetingTasks").first())!;
+      await ctx.db.patch("meetingTasks", row._id, { asks: [...row.asks!, proposalId] });
+      return proposalId;
+    });
+    await keepNone(h, []);
+    expect((await rows(h, "tasks")).map(({ title }) => title)).toEqual(["Call the dentist"]);
+    expect((await activity(h)).join()).not.toMatch(/dentist/);
+    expect(await h.t.run(async (ctx) => (await ctx.db.query("proposals").collect()).map(({ _id }) => _id))).toEqual([waits]);
   });
 
   it("goes with all to come when it repeats, and leaves the Chore that was made of it", async () => {
@@ -672,23 +815,38 @@ describe("what the next Meeting begins with", () => {
     for (const who of PEOPLE) expect(await lookBack(h, who)).toMatchObject({ startedAt, isSeveral: true, tasks: [{ title: "Call the dentist" }, { title: "Buy flour" }] });
   });
 
-  it("is of a few at most: of seven Meetings, or of fewer with as many Tasks as one can have", async () => {
-    const h = await everybody();
-    const hold = async (day: number, tasks: number) => {
-      vi.setSystemTime(NOW + day * 24 * HOUR);
+  // One change of the database reads only so much. No Family holds so many in nine days, and
+  // when one does, the newest are there whole.
+  describe("is of so many at most:", () => {
+    const hold = async (h: Family, nth: number, tasks: number) => {
+      vi.setSystemTime(NOW + nth * 8 * HOUR);
       const { id } = await start(h);
-      const one = { ...h, meeting: id as Id<"meetings"> };
       for (let i = 0; i < tasks; i++) {
-        await write(one, `line-of-${day}-${i}`, "pat", IMPROVE);
-        await made(one, "pat", { line: `line-of-${day}-${i}`, title: `Day ${day}` });
+        const taskId = await put(h, "x", { ownerId: h.ids.pat, shownTo: "everyone", title: `Of ${nth}` });
+        await h.t.run(async (ctx) => await ctx.db.insert("meetingTasks", { meetingId: id as Id<"meetings">, line: `line-of-${nth}-${i}`, place: IMPROVE, taskId }));
       }
-      await end(one);
+      await end({ ...h, meeting: id as Id<"meetings"> });
     };
-    for (let day = 0; day < 8; day++) await hold(day, 1);
-    const days = async () => [...new Set((await lookBack(h))!.tasks.map(({ title }) => title))];
-    expect(await days()).toEqual([1, 2, 3, 4, 5, 6, 7].map((day) => `Day ${day}`));
-    await hold(8, MAX_ACTION_ITEMS);
-    expect(await days()).toEqual(["Day 8"]);
+    const from = async (h: Family) => {
+      const said = (await lookBack(h))!.tasks.map(({ title }) => title);
+      return [...new Set(said)].map((title) => [title, said.filter((one) => one === title).length]);
+    };
+
+    it("fourteen Meetings, and one that is under way is none of them", async () => {
+      const h = await everybody();
+      for (let nth = 0; nth <= 14; nth++) await hold(h, nth, 1);
+      const newest = Array.from({ length: 14 }, (_, i) => [`Of ${i + 1}`, 1]);
+      expect(await from(h)).toEqual(newest);
+      vi.setSystemTime(NOW + 15 * 8 * HOUR);
+      await start(h);
+      expect(await from(h)).toEqual(newest);
+    });
+
+    it("as many Tasks as four Meetings can have, and all of one or none", async () => {
+      const h = await everybody();
+      for (const [nth, tasks] of [2, MAX_ACTION_ITEMS, MAX_ACTION_ITEMS, 1, MAX_ACTION_ITEMS, MAX_ACTION_ITEMS - 1].entries()) await hold(h, nth, tasks);
+      expect(await from(h)).toEqual([["Of 1", 50], ["Of 2", 50], ["Of 3", 1], ["Of 4", 50], ["Of 5", 49]]);
+    });
   });
 
   it("is kept when a Task is all that came of a Meeting, and nothing is kept when that is Private", async () => {

@@ -25,19 +25,10 @@ export async function changeSummary(ctx: MutationCtx, activityId: Id<"activity">
   if (await ctx.db.get("activity", activityId)) await ctx.db.patch("activity", activityId, { summary });
 }
 
-// So many lines of the Activity are looked at in one change.
-const MOST = 1000;
-// Of the lines in an Area since then, those that `to` gives other words.
-export async function changeSummariesSince(ctx: MutationCtx, area: Area, since: number, to: (summary: string) => string): Promise<void> {
-  const lines = await ctx.db
-    .query("activity")
-    .withIndex("by_creation_time", (q) => q.gte("_creationTime", since))
-    .take(MOST);
-  for (const line of lines) {
-    if (line.area !== area || line.summary === undefined) continue;
-    const summary = to(line.summary);
-    if (summary !== line.summary) await ctx.db.patch("activity", line._id, { summary });
-  }
+// The same with other words for what it says.
+export async function rewordSummary(ctx: MutationCtx, activityId: Id<"activity">, to: (summary: string) => string): Promise<void> {
+  const summary = (await ctx.db.get("activity", activityId))?.summary;
+  if (summary !== undefined) await ctx.db.patch("activity", activityId, { summary: to(summary) });
 }
 
 export async function recordActivity(

@@ -15,7 +15,7 @@ import type { Caller } from "./access";
 import { recordChangeIn } from "./activity";
 import { END, endOf, following, goesOn, IMPROVE, isFixedPlace, isUnderWay, LATE_LINE_MS, LOOK_BACK, lookBackSince, MAX_ACTION_ITEMS, MAX_ITEMS, MAX_LINES, mayChangeLine, parseLine, parseLineKey, START, type LineFields, type LineViewer } from "./familyMeetingRules";
 import { forgetAsksAbout, hasRoom, NO_SUCH_AGENDA_ITEM, openForEveryone, putOnAgenda, readMeetingDays, takeFromAgenda, viewerWith } from "./meetings";
-import { forgetCame, forgetTasksGivenTo, forgetTasksOfMeeting, hasTaskOf, isTaskOf, noteTaskOf, requireRoomForTask, tasksAt, tasksOfMeeting } from "./meetingTasks";
+import { forgetCame, forgetTasksOfMeeting, hasTaskOf, isTaskOf, noteTaskOf, requireRoomForTask, tasksAt, tasksOfMeeting } from "./meetingTasks";
 import { FAMILY_KIND, newestMeeting } from "./meetingUnderWay";
 import { asObject, parseId, parseVersion } from "./parse";
 import { mayAddTasks, NO_SUCH_TASK, type TaskForEveryone } from "./taskAccess";
@@ -32,8 +32,9 @@ export type AddLine = OfMeeting & LineFields & { place: string; key: string };
 export type OfLine = OfMeeting & { key: string; version: number };
 export type ChangeLine = OfLine & LineFields;
 export type OfItem = OfMeeting & { item: string };
-// With the Tasks that came of it, as whoever presses was told of them, and whether they stay.
-export type KeepNoWords = OfItem & { tasks?: string[]; keepsTasks?: boolean };
+// With the Tasks that came of it and the lines for which a Parent is asked for one, as whoever
+// presses was told of them, and whether they stay. They do when nothing is said.
+export type KeepNoWords = OfItem & { tasks?: string[]; asks?: string[]; keepsTasks?: boolean };
 export type DeleteMeeting = OfMeeting & { keepsItems: boolean };
 export type MakeTask = OfMeeting & { line: string } & Pick<AddTask, "title" | "assigneeId" | "dueDay">;
 export type OfTask = OfMeeting & { task: string };
@@ -185,7 +186,8 @@ export async function readLines(ctx: QueryCtx, caller: Caller, raw: unknown) {
   return (await linesUnder(ctx, meeting._id, place)).sort(byAge).map((line) => shownLine(seat, meeting, line));
 }
 
-// All of one Meeting, in the order in which it came.
+// All of one Meeting, in the order in which it came. After its end a Parent alone changes it,
+// and whoever else writes in a Meeting makes a Task of a line `mayMakeUntil` then.
 export async function readRecord(ctx: QueryCtx, caller: Caller, raw: unknown) {
   const seat = await seatOf(ctx, caller);
   const meeting = await meetingOf(ctx, raw);
@@ -194,6 +196,7 @@ export async function readRecord(ctx: QueryCtx, caller: Caller, raw: unknown) {
     startedAt: meeting.startedAt,
     isOn: isOn(meeting),
     mayChange: seat.isParent && !isOn(meeting),
+    ...(seat.mayWrite && !seat.isParent && !isOn(meeting) && !isLongOver(meeting) && { mayMakeUntil: endOf(meeting) + LATE_LINE_MS }),
     items: (await itemsOf(ctx, meeting._id)).sort(byAge).map(dealtWith),
     lines: (await linesOf(ctx, meeting._id)).sort(byAge).map((line) => ({ ...shownLine(seat, meeting, line), place: line.place })),
   };
@@ -247,8 +250,11 @@ export async function readTasks(ctx: QueryCtx, caller: Caller, raw: unknown) {
   };
 }
 
-// So many Meetings are looked at, and none more once there are as many Tasks as one can have.
-const MOST_LOOKED_BACK = 7;
+// So many Meetings are looked at, besides one that is under way, and so many Tasks of them:
+// one change may ask the database 4,096 times at most, and with these it does about 3,000
+// times when each Meeting has all that it can have.
+const MOST_LOOKED_BACK = 14;
+const MOST_AGREED = 4 * MAX_ACTION_ITEMS;
 // The Meetings whose Tasks the next one begins with, or the one that is under way, the oldest
 // first (lookBackSince). One with nothing in it, that nobody ended, is not the last one.
 async function lookedBackAt(ctx: QueryCtx): Promise<{ startedAt: number; tasks: TaskForEveryone[] }[]> {
@@ -256,17 +262,16 @@ async function lookedBackAt(ctx: QueryCtx): Promise<{ startedAt: number; tasks: 
     .query("meetings")
     .withIndex("by_kind_startedAt", (q) => q.eq("kind", FAMILY_KIND))
     .order("desc")
-    .take(MOST_LOOKED_BACK);
+    .take(MOST_LOOKED_BACK + 1);
   const found: { startedAt: number; tasks: TaskForEveryone[] }[] = [];
   let [since, count]: [number | undefined, number] = [undefined, 0];
-  for (const meeting of newest) {
-    if (isOn(meeting)) continue;
-    const { _id, startedAt } = meeting;
-    if (since !== undefined && (startedAt < since || count >= MAX_ACTION_ITEMS)) break;
+  for (const { _id, startedAt } of newest.filter((meeting) => !isOn(meeting)).slice(0, MOST_LOOKED_BACK)) {
+    if (since !== undefined && startedAt < since) break;
     const tasks = (await tasksOfMeeting(ctx, _id)).flatMap(({ task }) => task ?? []);
     if (since === undefined && (tasks.length > 0 || !(await isEmpty(ctx, _id)))) since = lookBackSince(startedAt, Date.now());
-    if (tasks.length > 0) found.unshift({ startedAt, tasks });
     count += tasks.length;
+    if (count > MOST_AGREED) break;
+    if (tasks.length > 0) found.unshift({ startedAt, tasks });
   }
   return found;
 }
@@ -485,28 +490,31 @@ function parseNamed(raw: unknown = []): ReadonlySet<string> {
   if (!Array.isArray(raw)) throw new ConvexError("The Tasks are a list");
   return new Set(raw.map((id) => parseId(id, "task")));
 }
+const areNamed = (there: readonly string[], named: ReadonlySet<string>): boolean => there.length === named.size && there.every((one) => named.has(one));
 
 // Its words and its Minutes are deleted, here and in a Proposal about it, and so is whose
-// it was. The Tasks that came of it have words of their own, and somebody may need one: a
-// Parent says whether they go too, or stay with the questions to a Parent for one. What was
-// decided stays, with its Task: that is what the Family wants to remember of it. For a
-// Parent alone: it cannot be undone, and anybody takes the lead with one press.
+// it was. The Tasks that came of it have words of their own, and somebody may need one: they
+// stay, with the questions to a Parent for one, unless a Parent says that they go too, and
+// names each of both. What was decided stays, with its Task: that is what the Family wants to
+// remember of it. For a Parent alone: it cannot be undone, and anybody takes the lead with
+// one press.
 export async function keepNoWords(ctx: MutationCtx, caller: Caller, raw: unknown): Promise<Done> {
   const { isParent } = await writerOf(ctx, caller);
   const meeting = await meetingOf(ctx, raw);
   if (!isParent) throw new ConvexError(ONLY_A_PARENT_FORGETS);
   const args = asObject(raw);
-  const { keepsTasks = false } = args;
+  const { keepsTasks = true } = args;
   if (typeof keepsTasks !== "boolean") throw new ConvexError("Say whether its Tasks stay");
-  const [key, named] = [parseId(args.item, "item"), parseNamed(args.tasks)];
+  const [key, named, asked] = [parseId(args.item, "item"), parseNamed(args.tasks), parseNamed(args.asks)];
   const item = isOn(meeting) ? await dealWith(ctx, meeting, key) : await dealtItem(ctx, meeting, key);
   const lines = await linesUnder(ctx, meeting._id, key);
   const decided = new Set(lines.filter(({ kind }) => kind === "decision").map((line) => line.key));
   const came = await tasksAt(ctx, meeting._id, key, decided);
-  const seen = came.flatMap(({ taskId }) => taskId ?? []);
-  if (seen.length !== named.size || !seen.every((id) => named.has(id))) throw new ConvexError(CAME_SINCE);
+  const isSaid = areNamed(came.flatMap(({ taskId }) => taskId ?? []), named);
+  const asks = came.flatMap(({ isAsked, line }) => (isAsked ? [line] : []));
+  if (!isSaid || (!keepsTasks && !areNamed(asks, asked))) throw new ConvexError(CAME_SINCE);
   const going = keepsTasks ? came.filter(({ isThere }) => !isThere) : came;
-  await forgetForMeeting(ctx, caller, going, meeting.startedAt);
+  await forgetForMeeting(ctx, caller, going);
   await forgetCame(ctx, going);
   await deleteLines(ctx, lines.filter((line) => !decided.has(line.key)));
   await ctx.db.patch("meetingItems", item._id, { text: "", isWordless: true, addedBy: undefined });
@@ -556,7 +564,8 @@ export async function deleteMeeting(ctx: MutationCtx, caller: Caller, raw: unkno
 
 // --- The rest. ---------------------------------------------------------------------------
 
-// A Member leaves the Family. What was said stays, and is nobody's.
+// A Member leaves the Family. What was said stays, and is nobody's. The Tasks that were given
+// to them go another way (releaseTasksOf in tasks.ts).
 export async function releaseMeetingsOf(ctx: MutationCtx, memberId: Id<"members">): Promise<void> {
   const newest = await newestMeeting(ctx);
   if (newest?.leaderId === memberId) await ctx.db.patch("meetings", newest._id, { leaderId: undefined });
@@ -571,5 +580,4 @@ export async function releaseMeetingsOf(ctx: MutationCtx, memberId: Id<"members"
     .withIndex("by_addedBy", (q) => q.eq("addedBy", memberId))
     .take(1000);
   for (const { _id } of lines) await ctx.db.patch("meetingLines", _id, { addedBy: undefined });
-  await forgetTasksGivenTo(ctx, memberId);
 }
