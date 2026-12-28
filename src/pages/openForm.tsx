@@ -40,6 +40,9 @@ export type OpenForm<Opened, Typed> = Unsaved & {
   // Leaves a form that would lose something as it is: the page shows that one.
   open: (whose: string, opened: Opened | null, how?: { toNote?: boolean; start?: Typed; opener?: string }) => void;
   change: (change: Partial<Pick<Form<Opened, Typed>, "whose" | "typed" | "saving" | "error">>) => void;
+  // What came of sending the form that opened with this very record: it closes, or it says
+  // what is wrong. Another one that was opened since is left alone.
+  settle: (opened: Opened, error: string | null) => void;
   // Goes on as a new record, with what is typed.
   makeNew: () => void;
   // Starts it again from the record as it is now.
@@ -140,6 +143,7 @@ export function openForm<Opened extends { _id: string }, Typed>({ typedOf, isSam
         open: (whose, opened, { toNote = false, start = typedOf(opened), opener = opened?._id ?? "new" } = {}) =>
           setForm((now) => (now && (now.saving || isUnsaved(now)) ? now : { whose, opened, opener, start, typed: start, loads: 0, toNote, saving: false, error: null })),
         change: (change) => setForm((now) => now && { ...now, ...change }),
+        settle: (opened, error) => setForm((now) => (now?.opened !== opened ? now : error === null ? null : { ...now, saving: false, error })),
         makeNew: () => setForm((now) => now && { ...now, opened: null, opener: "new", start: typedOf(null), error: null }),
         load: (opened, start = typedOf(opened)) => setForm((now) => now && { ...now, opened, start, typed: start, loads: now.loads + 1, saving: false, error: null }),
         close: () => setForm(null),

@@ -3,6 +3,7 @@ import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { useRail } from "../lib/wide";
+import { MEETING_NOW_PATH } from "../pages/openMeeting";
 import { areaOf } from "./area";
 import { AREA_WAYS, useAreas } from "./areas";
 import { Icon, type IconName } from "./Icon";
@@ -42,7 +43,9 @@ export function MainNav({ viewer }: { viewer: Doc<"members"> }) {
                 <Icon name={tab.icon} />
               </span>
               <span className="tab-label">{tab.label}</span>
-              {tab.to === "/proposals" && viewer.role === "parent" && (
+              {/* During a Family Meeting a Parent's phone may lie on the table, and the
+                  number could be of something that a Child wrote for the Parents. */}
+              {tab.to === "/proposals" && viewer.role === "parent" && !matchPath(MEETING_NOW_PATH, pathname) && (
                 <ShowNothingOnError what="count of waiting Proposals">
                   <WaitingCount />
                 </ShowNothingOnError>

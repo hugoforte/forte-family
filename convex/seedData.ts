@@ -1,5 +1,7 @@
 import { PRETEND_CALENDARS } from "./connectors/pretendCalendar";
 import type { CalendarColor } from "./lib/calendarRules";
+import type { PastItem } from "./lib/familyMeeting";
+import type { LineFields } from "./lib/familyMeetingRules";
 import type { Slot } from "./lib/mealRules";
 import { EVERY_DAY, type MedicationFields } from "./lib/medicationRules";
 import type { ObservationKind } from "./lib/observationRules";
@@ -251,6 +253,21 @@ export const DEMO_AGENDA: { addedBy: DemoEmail; text: string; shownTo: "everyone
   { addedBy: "e2e-child@example.org", text: "I want to go to bed half an hour later on Fridays", shownTo: "parents" },
 ];
 export const DEMO_MEETING = { weekday: 0, minutes: 17 * 60, timeZone: DEMO_CALENDAR_ZONE };
+// A Meeting that is over, of a week before the seed runs.
+export const DEMO_PAST_MEETING: { items: PastItem[]; improve: LineFields[] } = {
+  items: [
+    {
+      text: "Who waters the tomatoes while we are away?",
+      lines: [
+        { kind: "minute", text: "The neighbors asked last time whether they can do it again" },
+        { kind: "decision", text: "We ask the neighbors, and bring them a jar of tomato sauce" },
+      ],
+    },
+    { text: "", isWordless: true, lines: [{ kind: "decision", text: "We talk about it again in a month" }] },
+    { text: "A board game evening", lines: [] },
+  ],
+  improve: [{ kind: "minute", text: "Nobody looks at a phone during dinner" }],
+};
 
 const DEMO_POINTS = 10;
 const DEMO_DAYS = 45;

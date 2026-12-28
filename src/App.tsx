@@ -33,7 +33,9 @@ import { LostWithSession } from "./pages/UnsavedForms";
 import { MealPage } from "./pages/MealPage";
 import { MealPlan } from "./pages/MealPlan";
 import { MeetingDay } from "./pages/MeetingDay";
+import { MeetingNow } from "./pages/MeetingNow";
 import { Meetings } from "./pages/Meetings";
+import { PastMeeting } from "./pages/PastMeeting";
 import { Notifications } from "./pages/Notifications";
 import { More } from "./pages/More";
 import { Activity } from "./pages/Activity";
@@ -160,6 +162,8 @@ function MemberGate({ onUnsaved }: { onUnsaved: (unsaved: boolean) => void }) {
           <Route path="/food/recipe/:id/list" element={<RecipeToList />} />
           <Route path="/meetings" element={<Meetings viewer={viewer} />} />
           <Route path="/meetings/day" element={<MeetingDay viewer={viewer} />} />
+          <Route path="/meetings/now" element={<MeetingNow viewer={viewer} />} />
+          <Route path="/meetings/past/:id" element={<PastMeeting />} />
           <Route path="/reminder" element={<Reminder />} />
           <Route path="/notifications" element={<Notifications viewer={viewer} />} />
           <Route path="/theme" element={<Theme viewer={viewer} />} />
