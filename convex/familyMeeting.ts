@@ -69,8 +69,8 @@ export const past = query({
 });
 
 export const start = mutation({
-  args: {},
-  handler: async (ctx) => await startMeeting(ctx, await getCaller(ctx)),
+  args: { week: v.optional(v.object({ day: v.number(), timeZone: v.string() })) },
+  handler: async (ctx, args) => await startMeeting(ctx, await getCaller(ctx), args),
 });
 
 export const lead = mutation({

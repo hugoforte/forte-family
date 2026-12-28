@@ -1140,6 +1140,12 @@ export default defineSchema({
     // The day, by its number, of the last Meeting of which they were told.
     toldDay: v.optional(v.number()),
   }).index("by_member", ["memberId"]),
+  // At most one row: which Standing Items a Parent turned off (lib/meetingParts.ts). No row:
+  // all are on. In a table of its own for the same reason, and strings, so that a version
+  // from before a new one can be deployed again.
+  meetingParts: defineTable({
+    off: v.array(v.string()),
+  }),
   // A Family Meeting that was started (ADR-0021). Only lib/familyMeeting.ts reads and
   // writes these three.
   meetings: defineTable({

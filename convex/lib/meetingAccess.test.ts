@@ -36,13 +36,32 @@ describe("the way to the Family Meeting", () => {
     expect(code).not.toMatch(/\bconsole\b|\bError\(/);
   });
 
+  // The Standing Items lie on the table, so their file asks each Area for what it shows to
+  // everyone, by these functions and no others, and knows nothing of what is on the agenda.
+  it("lets the Standing Items see what the Areas show to everyone, and nothing more", () => {
+    expect(files(/"meetingParts"/)).toEqual(["lib/meetingParts.ts"]);
+    expect(importers("meetingParts")).toEqual(["lib/familyMeeting.ts", "meetingParts.ts"]);
+    const code = sources["lib/meetingParts.ts"];
+    expect([...code.matchAll(/^import (?!type)\{ ([^}]*) \} from "\.\/(\w+)";$/gm)].map(([, names, from]) => [from, names])).toEqual([
+      ["chores", "waitsToConfirm"],
+      ["familyMeetingRules", "PARTS, type Part"],
+      ["meetings", "viewerWith"],
+      ["rewards", "waitsToGive"],
+      ["shopping", "countToBuy"],
+      ["taskAccess", "comingForEveryone, lateForEveryone, type AtTable, type TasksAtTable"],
+      ["taskRules", "parseTimeZone"],
+    ]);
+    expect([...code.matchAll(/\bdb\.\w+\("(\w+)"/g)].map(([, table]) => table)).toEqual(Array(3).fill("meetingParts"));
+    expect(sources["lib/familyMeeting.ts"]).toContain('import { hasWeek } from "./meetingParts";');
+  });
+
   // What an Agent, the Worker or the Activity would import to get at what was said. A new
   // file here is looked at.
   it("is asked for by these files only", () => {
-    expect(importers("meetings")).toEqual(["lib/familyMeeting.ts", "lib/meetingReminders.ts", "lib/proposals.ts", "meetings.ts", "members.ts", "seed.ts"]);
+    expect(importers("meetings")).toEqual(["lib/familyMeeting.ts", "lib/meetingParts.ts", "lib/meetingReminders.ts", "lib/proposals.ts", "meetings.ts", "members.ts", "seed.ts"]);
     expect(importers("familyMeeting")).toEqual(["familyMeeting.ts", "lib/meetingReminders.ts", "members.ts", "parentsMeeting.ts", "seed.ts", "seedData.ts"]);
     expect(importers("meetingUnderWay")).toEqual(["lib/familyMeeting.ts", "lib/meetingReminders.ts", "lib/meetingTasks.ts", "lib/meetings.ts", "parentsMeeting.ts", "seed.ts"]);
-    expect(files(/\b(api|internal)\s*(\.\s*|\[\s*["'`])(meetings|familyMeeting|parentsMeeting)\b/)).toEqual([]);
+    expect(files(/\b(api|internal)\s*(\.\s*|\[\s*["'`])(meetings|familyMeeting|meetingParts|parentsMeeting)\b/)).toEqual([]);
   });
 
   // Whoever names no kind gets the Family Meeting, so these are all that can show another one.
@@ -56,7 +75,7 @@ describe("the way to the Family Meeting", () => {
   });
 
   it("writes nothing into a log, and no word of what was said into a refusal", () => {
-    for (const path of ["meetings.ts", "lib/meetings.ts", "lib/meetingRules.ts", "familyMeeting.ts", "parentsMeeting.ts", "lib/familyMeeting.ts", "lib/familyMeetingRules.ts", "lib/meetingUnderWay.ts", "lib/meetingTasks.ts"]) {
+    for (const path of ["meetings.ts", "lib/meetings.ts", "lib/meetingRules.ts", "familyMeeting.ts", "parentsMeeting.ts", "lib/familyMeeting.ts", "lib/familyMeetingRules.ts", "lib/meetingUnderWay.ts", "lib/meetingTasks.ts", "meetingParts.ts", "lib/meetingParts.ts", "lib/namesInWords.ts"]) {
       expect([path, /\bconsole\b/.test(sources[path])]).toEqual([path, false]);
       // Each is a text, or the name of one in these files, with nothing in it but a limit.
       const texts = `${sources["lib/meetings.ts"]}\n${sources[path]}`;

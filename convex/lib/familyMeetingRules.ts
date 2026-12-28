@@ -37,24 +37,33 @@ export const goesOn = ({ endedAt }: Pick<Times, "endedAt">, now: number): boolea
 
 // --- Where it is. ------------------------------------------------------------------------
 
-// A Meeting is at an Agenda Item, by its key, or at one of these three. No key has a "=".
+// A Meeting is at an Agenda Item, by its key, or at one of these four. No key has a "=".
 // It begins with the Tasks that came of the Meeting before it, when there are any.
 export const LOOK_BACK = "=back";
+// The Standing Items (meetingParts.ts), in a Family Meeting alone.
+export const WEEK = "=week";
 export const IMPROVE = "=improve";
 export const END = "=end";
 // Something can be written under these, as under an Agenda Item.
-export const isFixedPlace = (place: string): boolean => place === LOOK_BACK || place === IMPROVE;
+export const isFixedPlace = (place: string): boolean => place === LOOK_BACK || place === WEEK || place === IMPROVE;
+
+// The Standing Items, in their order. What each is called, and what it shows, is in
+// src/lib/meetings.ts. A Parent turns each one off for the Family.
+export const PARTS = ["coming", "late", "chores", "shopping"] as const;
+export type Part = (typeof PARTS)[number];
 
 // `isTalked` once this Meeting has dealt with it.
 export type Stop = { key: string; isTalked: boolean };
 
 // What comes after `from`: the next Agenda Item that still waits, by the order of the
-// keys, then how to improve, then the end. `from` itself can be gone by now.
-export function following(stops: readonly Stop[], from: string): string {
+// keys, then the week ahead when a Standing Item has something, then how to improve, then
+// the end. `from` itself can be gone by now.
+export function following(stops: readonly Stop[], from: string, hasWeek = false): string {
   if (from === IMPROVE || from === END) return END;
+  if (from === WEEK) return IMPROVE;
   const after = from === LOOK_BACK ? START : from;
   const waits = stops.filter(({ key, isTalked }) => !isTalked && key > after).map(({ key }) => key);
-  return waits.sort()[0] ?? IMPROVE;
+  return waits.sort()[0] ?? (hasWeek ? WEEK : IMPROVE);
 }
 // No key is before this one.
 export const START = "";

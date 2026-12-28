@@ -22,6 +22,7 @@ import type { Doc } from "../_generated/dataModel";
 import { allMembers } from "../members";
 import { levelFor, requireAccess, type Caller } from "./access";
 import type { Decision } from "./accessRules";
+import { namesMember } from "./namesInWords";
 import { atMinutes, dayOf, isTimeZone, minutesOfDay } from "./repeat";
 import { isChoreNow } from "./taskChores";
 import { ordersOf } from "./taskOrders";
@@ -30,6 +31,7 @@ import { onceEach, seriesOf } from "./taskSeries";
 import {
   decideProject,
   decideTask,
+  dueIn,
   inPlace,
   markOfWords,
   MAX_FINISHED_SHOWN,
@@ -205,7 +207,8 @@ type Asking = Viewer & { member: Doc<"members"> };
 
 // The rows of one index, in the order of a list: the open ones soonest first,
 // the done ones newest first.
-const orderOf = (status: Status) => (status === "open" ? "asc" : "desc");
+type Order = "asc" | "desc";
+const orderOf = (status: Status): Order => (status === "open" ? "asc" : "desc");
 const givenTo = (ctx: QueryCtx, assigneeId: Doc<"members">["_id"], status: Status) =>
   ctx.db
     .query("tasks")
@@ -252,7 +255,7 @@ type Part = { rows: AsyncIterable<Doc<"tasks">>; keep: (task: Doc<"tasks">) => b
 
 // The first rows of all the parts together. It reads each part only as far as
 // the list goes, because every open Project is a part of its own.
-async function firstOf(parts: Part[], status: Status, limit: number): Promise<Doc<"tasks">[]> {
+async function firstOf(parts: Part[], order: Order, limit: number): Promise<Doc<"tasks">[]> {
   const heads = await Promise.all(
     parts.map(async ({ rows, keep }) => {
       const iterator = rows[Symbol.asyncIterator]();
@@ -266,7 +269,7 @@ async function firstOf(parts: Part[], status: Status, limit: number): Promise<Do
       return { next, task: await next(), stop: async () => await iterator.return?.() };
     }),
   );
-  const sign = status === "open" ? 1 : -1;
+  const sign = order === "asc" ? 1 : -1;
   const isBefore = (a: Doc<"tasks">, b: Doc<"tasks">) => sign * (a.sortAt - b.sortAt || a._creationTime - b._creationTime) < 0;
   const first: Doc<"tasks">[] = [];
   while (first.length < limit) {
@@ -375,7 +378,7 @@ function onTheirList(viewer: Asking, members: Doc<"members">[], projectOfTask: R
 async function firstOfMine(ctx: QueryCtx, viewer: Asking, members: Doc<"members">[], projectOfTask: ReturnType<typeof projectReader>, status: Status, limit: number) {
   const { member } = viewer;
   const keep = onTheirList(viewer, members, projectOfTask, status);
-  return await firstOf([{ rows: givenTo(ctx, member._id, status), keep }, { rows: looseFor(ctx, member._id, undefined, status), keep }], status, limit);
+  return await firstOf([{ rows: givenTo(ctx, member._id, status), keep }, { rows: looseFor(ctx, member._id, undefined, status), keep }], orderOf(status), limit);
 }
 
 // The first of the Tasks that the viewer may see, but for their own Private ones
@@ -412,7 +415,7 @@ async function firstOfEveryones(ctx: QueryCtx, viewer: Asking, members: Doc<"mem
       for (const id of [undefined, ...given.map((m) => m._id)]) parts.push({ rows: inProjectFor(ctx, project._id, id, status), keep: () => true });
     }
   }
-  return await firstOf(parts, status, limit);
+  return await firstOf(parts, orderOf(status), limit);
 }
 
 export const WHOSE = ["mine", "everyone"] as const;
@@ -612,7 +615,7 @@ async function onListIn(
       if (isTimeZone(task.timeZone)) parts.push({ rows: rows(task.timeZone, timed(task.timeZone)), keep });
     }
   }
-  return await firstOf(parts, "open", MAX_REMINDED);
+  return await firstOf(parts, orderOf("open"), MAX_REMINDED);
 }
 
 // When a Task that has a time is due.
@@ -652,6 +655,57 @@ export async function dueOnDay(ctx: QueryCtx, memberId: Doc<"members">["_id"], d
 export async function lateOnDay(ctx: QueryCtx, memberId: Doc<"members">["_id"], day: number, timeZone: string, now: number): Promise<Doc<"tasks">[]> {
   const isWanted = (task: Doc<"tasks">) => dueDayIn(task, timeZone) < day || isOver(task, now);
   return await onListIn(ctx, memberId, { untimed: [0, day * DAY_MINUTES - 1], timed: (zone) => [0, minutesOn(zone, now, now)[1]] }, isWanted, membersOnce(ctx));
+}
+
+// --- For the table of the Family Meeting (lib/meetingParts.ts). ------------------
+//
+// Each gives open Tasks that every Member with Access sees, so a Parent gets what a Child
+// gets, and null while the caller's Access is Off. No answer says whose one is, who added
+// it, or how many there are. The page says which day it is where it lies: `day` by the
+// calendar of `timeZone`.
+export type AtTable = { day: number; timeZone: string };
+export type TaskAtTable = Pick<Doc<"tasks">, "title" | "dueDay" | "dueMinutes" | "timeZone"> & { id: string };
+export type TasksAtTable = { tasks: TaskAtTable[]; more: boolean };
+
+export const DAYS_AHEAD = 7;
+export const MOST_COMING = 10;
+// The page shows fewer, and leaves out those that this Meeting has looked back at.
+export const MOST_LATE = 12;
+
+// Those due today and in the days ahead, the soonest first.
+export const comingForEveryone = async (ctx: QueryCtx, asking: Caller, { day, timeZone }: AtTable): Promise<TasksAtTable | null> =>
+  await dueForEveryone(ctx, asking, timeZone, { first: day, last: day + DAYS_AHEAD, order: "asc", most: MOST_COMING });
+
+// Those of the days before today, the newest first. One whose title names a Member is left
+// out: beside the day that is over it would say who did not do something.
+export async function lateForEveryone(ctx: QueryCtx, asking: Caller, { day, timeZone }: AtTable): Promise<TasksAtTable | null> {
+  const names = (await allMembers(ctx)).map(({ name }) => name);
+  return await dueForEveryone(ctx, asking, timeZone, { first: 0, last: day - 1, order: "desc", most: MOST_LATE }, ({ title }) => !namesMember(title, names));
+}
+
+type Due = { first: number; last: number; order: Order; most: number };
+async function dueForEveryone(ctx: QueryCtx, asking: Caller, timeZone: string, { first, last, order, most }: Due, isWanted: (task: Doc<"tasks">) => boolean = () => true): Promise<TasksAtTable | null> {
+  if ((await viewerOf(ctx, asking)).level === "off") return null;
+  // Another clock can show one with a time a day earlier or later than its own does.
+  const [from, until] = [(first - 1) * DAY_MINUTES, (last + 2) * DAY_MINUTES - 1];
+  const keep = async (task: Doc<"tasks">) => {
+    const due = dueIn(task, timeZone)?.day;
+    return due !== undefined && due >= first && due <= last && isWanted(task) && (await taskForEveryone(ctx, task._id)) !== null;
+  };
+  const loose = ctx.db
+    .query("tasks")
+    .withIndex("by_shown_status_sort", (q) => q.eq("shownTo", "everyone").eq("status", "open").gte("sortAt", from).lte("sortAt", until))
+    .order(order);
+  const parts: Part[] = [{ rows: loose, keep }];
+  for await (const { _id } of ctx.db.query("projects").withIndex("by_shown_status_finished", (q) => q.eq("shownTo", "everyone").eq("status", "open"))) {
+    const inIt = ctx.db
+      .query("tasks")
+      .withIndex("by_project_status_sort", (q) => q.eq("projectId", _id).eq("status", "open").gte("sortAt", from).lte("sortAt", until))
+      .order(order);
+    parts.push({ rows: inIt, keep });
+  }
+  const found = await firstOf(parts, order, most + 1);
+  return { tasks: found.slice(0, most).map(({ _id, title, dueDay, dueMinutes, timeZone }) => ({ id: _id as string, title, dueDay, dueMinutes, timeZone })), more: found.length > most };
 }
 
 // Which of these Tasks are given to them.
