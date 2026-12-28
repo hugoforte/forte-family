@@ -242,7 +242,7 @@ function apply(name: string, args: Asked): unknown {
     return { came, there, amended, over, kept, meals };
   }
   if (name === "shopping:takeBack") {
-    const gone = args.came.flatMap(({ itemId, version }) => shop.items.filter((one) => one._id === itemId && one.version === version && one.status === "open" && one.addedBy === by));
+    const gone = args.came.flatMap(({ itemId, version }) => shop.items.filter((one) => one._id === itemId && one.version === version && one.status === "open" && (one.addedBy === by || (one.byAgent && decideItem(viewerNow(), "takeOff", one) === "allow"))));
     for (const one of gone) put(one._id, takenOff(withoutId(one)));
     const mealsStay = args.meals ? mealPart.unlist!(args.meals as ListedMeal[]) : 0;
     return { gone: gone.length, stays: args.came.length - gone.length, mealsStay };

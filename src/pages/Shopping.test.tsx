@@ -922,6 +922,84 @@ describe("what is bought often", () => {
   });
 });
 
+describe("what an Agent put there in one go", () => {
+  const byTheosAgent = (count: number, ago = 5.5 * 60_000) => Array.from({ length: count }, (_, i) => item(`agent-${i}`, `Thing ${i}`, { addedBy: "theo", byAgent: true, aisle: "other", listedAt: NOW - ago + i / 100 }));
+  const AGENT = `${theo.name}'s Agent`;
+  const PUT = `${AGENT} put 43 Items on the list, 5 min ago.`;
+
+  it("leaves the list with one press, after a question, but for what somebody changed since", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
+    // Some were on the list before, so they are at a later version.
+    shop.items = [...shop.items, ...byTheosAgent(43).map((one, i) => ({ ...one, version: 1 + (i % 3) }))];
+    show();
+    expect(screen.getByText(PUT)).toBeVisible();
+    await press("Take these 43 off");
+    expect(confirm).toHaveBeenCalledWith(`Take 43 Items of ${AGENT} off the Shopping List, for everyone? Also those that somebody changed since, or that Meals on the plan need.`);
+    expect(calls("takeBack")).toEqual([]);
+    const go = holdLine();
+    await press("Take these 43 off");
+    expect(button("Taking them off…")).toHaveAttribute("aria-disabled", "true");
+    await press("Taking them off…");
+    elsewhere((items) => items.map((one) => (one._id === "agent-7" ? { ...one, amount: "2", version: 9 } : one)));
+    await go();
+    expect(calls("takeBack")).toHaveLength(1);
+    expect(statuses()).toContain(`42 Items of ${AGENT} left the list. Somebody got, changed or took off the other 1 since.`);
+    expect(rows()).toHaveLength(5);
+    expect(screen.queryByText(/on the list, /)).toBeNull();
+  });
+
+  it("is still there when that is refused, with the reason", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    shop.items = byTheosAgent(12);
+    show();
+    shop.failure = new ConvexError("Only a Member with Act in Food can do that");
+    await press("Take these 12 off");
+    expect(alerts()).toEqual([`The Items of ${AGENT} are still on the list. Only a Member with Act in Food can do that`]);
+    expect(rows()).toHaveLength(12);
+  });
+
+  it("is still on its way on another page and back, and is asked about at a sign-out and by the browser", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    shop.items = byTheosAgent(12);
+    const router = show();
+    expect(leaves()).toBe(true);
+    const go = holdLine();
+    await press("Take these 12 off");
+    expect(leaves()).toBe(false);
+    await act(async () => void router.navigate("/more"));
+    await press("Sign out");
+    expect(screen.getByRole("main")).toHaveTextContent("What an Agent put on the Shopping List is not off it yet.");
+    expect(signOut).not.toHaveBeenCalled();
+    await press("Go back to it");
+    expect(router.state.location.pathname).toBe("/food/shopping");
+    expect(button("Taking them off…")).toHaveAttribute("aria-disabled", "true");
+    await press("Taking them off…");
+    await go();
+    expect(calls("takeBack")).toHaveLength(1);
+    expect(statuses()).toContain(`12 Items of ${AGENT} left the list.`);
+    expect(leaves()).toBe(true);
+  });
+
+  it("is said to nobody who may not take it off, and not for a few", () => {
+    shop.items = byTheosAgent(43).map((one) => ({ ...one, addedBy: "kim" }));
+    show("/food/shopping", theo);
+    expect(screen.queryByRole("button", { name: /off$/ })).toBeNull();
+    cleanup();
+    shop.items = byTheosAgent(9);
+    show();
+    expect(screen.queryByRole("button", { name: /off$/ })).toBeNull();
+  });
+
+  it("does not come above the rows while somebody ticks", async () => {
+    show();
+    await tick("Milk");
+    elsewhere((items) => [...items, ...byTheosAgent(43)]);
+    expect(screen.queryByText(PUT)).toBeNull();
+    await later(UNDO_MS + 1000);
+    expect(screen.getByText(PUT)).toBeVisible();
+  });
+});
+
 describe("done shopping", () => {
   it("takes what is Got off the list, with what was ticked a moment ago, and says how many", async () => {
     show();

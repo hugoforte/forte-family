@@ -1,7 +1,7 @@
 import { ConvexError, v, type Infer } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import { levelFor, requireParent, storedLevel } from "./lib/access";
+import { levelFor, requireParent, storedLevel, storeLevel } from "./lib/access";
 import { recordActivity } from "./lib/activity";
 import { AREAS, accessLevelValidator, areaValidator, type AccessLevel, type Area } from "./lib/accessRules";
 import { allMembers } from "./members";
@@ -30,6 +30,9 @@ const accessRowValidator = v.object({
   // For a Member's Agent: what it acts as, which is never more than its
   // Member has.
   actsAs: v.optional(levelsValidator),
+  // Also for an Agent: the Areas whose level is from before Agents had tools there. It
+  // counts once a Parent sets it again.
+  asksAgain: v.optional(v.array(areaValidator)),
 });
 
 // Every Member, every Member's Agent and the Family Agent, with their Access
@@ -48,13 +51,22 @@ export const forFamily = query({
     }));
     // An Agent's own setting, not capped by its Member: the cap applies when
     // the Agent acts, so changing the Member's Access later takes effect.
-    const agentRows = members.map(async (member) => ({
-      subject: { kind: "agent" as const, memberId: member._id },
-      label: `${member.name}'s Agent`,
-      editable: true,
-      levels: await levels((area) => storedLevel(ctx, "agent", member._id, area)),
-      actsAs: await levels((area) => levelFor(ctx, { kind: "agent", member }, area)),
-    }));
+    const agentRows = members.map(async (member) => {
+      const asksAgain: Area[] = [];
+      const own = await levels(async (area) => {
+        const { level, counts } = await storedLevel(ctx, "agent", member._id, area);
+        if (!counts) asksAgain.push(area);
+        return level;
+      });
+      return {
+        subject: { kind: "agent" as const, memberId: member._id },
+        label: `${member.name}'s Agent`,
+        editable: true,
+        levels: own,
+        actsAs: await levels((area) => levelFor(ctx, { kind: "agent", member }, area)),
+        asksAgain,
+      };
+    });
     const familyAgentRow = {
       subject: { kind: "familyAgent" as const },
       label: "The Family Agent",
@@ -82,16 +94,10 @@ export const set = mutation({
       }
       memberId = member._id;
     }
-    if ((await storedLevel(ctx, subject.kind, memberId, area)) === level) return null;
-    const existing = await ctx.db
-      .query("access")
-      .withIndex("by_subject", (q) => q.eq("subjectKind", subject.kind).eq("memberId", memberId).eq("area", area))
-      .unique();
-    if (existing) {
-      await ctx.db.patch("access", existing._id, { level });
-    } else {
-      await ctx.db.insert("access", { subjectKind: subject.kind, memberId, area, level });
-    }
+    // An Agent's level can be from before it had tools in the Area. It counts from now on.
+    const was = await storedLevel(ctx, subject.kind, memberId, area);
+    if (was.counts && was.level === level) return null;
+    await storeLevel(ctx, subject.kind, memberId, area, level);
     await recordActivity(ctx, "access.changed", parent._id, member, { accessSubject: subject.kind, area, level });
     return null;
   },

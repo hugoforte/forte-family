@@ -29,6 +29,7 @@ export const RECIPE_CHANGED = "This Recipe changed since. Look at it again";
 export const NAME_IS_TAKEN = "A Recipe has that name already. Give this one another name";
 const ONLY_A_PARENT = "Only a Parent decides a Proposal";
 export const ONLY_A_MEMBER_READS = "Only a Member who may add a Recipe has the app read a page";
+export const ONLY_A_MEMBER_LINKS = "Only a Member gives a Recipe its link, in the app";
 const NOT_ASKED = "This Proposal is not about a Recipe, or was decided already";
 
 // --- Reading. ----------------------------------------------------------------
@@ -160,11 +161,20 @@ async function writeSource(ctx: MutationCtx, recipeId: Id<"recipes">, { time, li
   if (time !== undefined || link !== undefined) await ctx.db.insert("recipeSources", { recipeId, time, link });
 }
 
+// The address of a page can carry out what an Agent knows, once a person presses it
+// (ADR-0017). So a link is from a person, and an Agent's change has that one or none.
+function requireNoLink(caller: Caller, link: string | undefined, was?: string): void {
+  if (caller.kind !== "member" && link !== undefined && link !== was) throw new ConvexError(ONLY_A_MEMBER_LINKS);
+}
+
 const add: ProposalKind<RecipeFields> = {
   area: "food",
   operation: (_args, caller) => askAsRecipe(askerOf(caller), "add"),
   parse: parseRecipe,
-  check: requireRoom,
+  check: async (ctx, args, caller) => {
+    requireNoLink(caller, args.link);
+    await requireRoom(ctx, args);
+  },
   summarize: ({ name }) => `Add the Recipe ${name}`,
   apply: async (ctx, args, caller, proposalId) => {
     await insertRecipe(ctx, caller, args);
@@ -198,7 +208,10 @@ const change: ProposalKind<Change> = {
     const { recipeId, version } = asObject(raw);
     return { recipeId: parseId(recipeId, "recipeId"), version: parseVersion(version), ...parseRecipe(raw) };
   },
-  check: requireFreeName,
+  check: async (ctx, args, caller) => {
+    requireNoLink(caller, args.link, (await fieldsOf(ctx, await openedRecipe(ctx, args))).link);
+    await requireFreeName(ctx, args);
+  },
   summarize: async (args, ctx) => {
     const row = await openedRecipe(ctx, args);
     return `Change the Recipe ${row.name}: ${partsInWords(await fieldsOf(ctx, row), args)}`;

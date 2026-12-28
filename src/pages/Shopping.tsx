@@ -14,7 +14,9 @@ import { NoConnection, useIsLost } from "../design/healthUi";
 import { Icon } from "../design/Icon";
 import { ShowErrorMessage, useNow } from "../design/notices";
 import { UndoPlace } from "../design/UndoPlace";
+import { lastGoes, type Go } from "../lib/agentsGo";
 import { agoText } from "../lib/time";
+import { AgentsGo } from "./AgentsGo";
 import { AisleOrder } from "./AisleOrder";
 import { BoughtOften } from "./BoughtOften";
 import { useHasMoved } from "./hasMoved";
@@ -179,6 +181,9 @@ function Lists({ viewer, list, aisles }: { viewer: Doc<"members">; list: Shoppin
   const isNew = groups.at(-1)?.aisle === NEW;
   const isEmpty = open.length + coming.length === 0;
   const toBuyText = !isEmpty && <p className="meta">{toBuy} to buy</p>;
+  // Nor does this come above a row that somebody is about to tick.
+  const goes = useRef<Go<OpenItem>[]>([]);
+  if (!isBusy) goes.current = lastGoes(list.open, viewer._id, now);
 
   return (
     <div ref={frame} className="shopping-lists">
@@ -188,6 +193,7 @@ function Lists({ viewer, list, aisles }: { viewer: Doc<"members">; list: Shoppin
           {list.mayTick && <Link to={SHOPPING_PASTE_PATH} onClick={() => say(null)}>Paste a list</Link>}
         </BoughtOften>
       )}
+      {goes.current.map((go) => <AgentsGo key={go.key} go={go} now={now} />)}
       {isEmpty ? (
         <Empty icon="food">Nothing to buy.</Empty>
       ) : (

@@ -57,4 +57,18 @@ describe("Access", () => {
     expect(screen.getByText("acts as See")).toBeInTheDocument();
     expect(screen.getAllByText(/acts as/)).toHaveLength(1);
   });
+
+  it("asks a Parent again for a level from before an Agent had tools in the Area", () => {
+    state.rows = [row("Sam's Agent", sam, true, { levels: { ...all("off"), food: "act" }, actsAs: all("off"), asksAgain: ["food"] })];
+    const { rerender } = render(<Access viewer={parent} />);
+    expect(screen.getByText("Chosen before Agents had tools for Food, so it counts as Off.")).toBeInTheDocument();
+    expect(screen.queryByText(/acts as/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Let it have Act in Food" }));
+    expect(state.set).toHaveBeenCalledExactlyOnceWith({ subject: sam, area: "food", level: "act" });
+
+    state.rows = [row("Sam's Agent", sam, true, { levels: { ...all("off"), food: "act" }, actsAs: { ...all("off"), food: "act" }, asksAgain: [] })];
+    rerender(<Access viewer={parent} />);
+    expect(screen.queryByText(/Chosen before/)).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
 });

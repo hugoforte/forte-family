@@ -66,7 +66,7 @@ describe("access.set", () => {
     await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId: childId }, area: "food", level: "see" });
     await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId: childId }, area: "food", level: "see" });
     expect(await t.run(async (ctx) => ctx.db.query("activity").collect())).toHaveLength(1);
-    expect(await t.run(async (ctx) => ctx.db.query("access").collect())).toHaveLength(1);
+    expect(await t.run(async (ctx) => [...(await ctx.db.query("access").collect()), ...(await ctx.db.query("agentAreas").collect())])).toHaveLength(1);
   });
 
   it("sets a Parent's Agent, which acts at what it is set to", async () => {
@@ -106,6 +106,92 @@ describe("access.set", () => {
     await expect(
       asParent.mutation(api.access.set, { subject: { kind: "agent", memberId: childId }, area: "health", level: "act" }),
     ).rejects.toMatchObject({ data: "That Member is no longer in the Family" });
+  });
+});
+
+// A Parent could choose a level for an Agent in Food before an Agent could do anything
+// there. On the day that it gets tools, that level lets nobody in.
+describe("an Agent's Access to Food from before it had tools there", () => {
+  async function setBefore(level: "see" | "suggest" | "act" = "act") {
+    const t = newTest();
+    const f = await familyWithParentAndChild(t);
+    await t.run(async (ctx) => {
+      for (const memberId of [f.parentId, f.childId]) await ctx.db.insert("access", { subjectKind: "agent", memberId, area: "food", level });
+      await ctx.db.insert("access", { subjectKind: "agent", memberId: f.parentId, area: "tasks", level });
+    });
+    const levelOf = async (memberId: typeof f.parentId, area: "food" | "tasks" = "food") => await t.run(async (ctx) => await levelFor(ctx, { kind: "agent", member: (await ctx.db.get("members", memberId))! }, area));
+    const rowOf = async (label: string) => (await f.asParent.query(api.access.forFamily, {})).find((r) => r.label === label)!;
+    return { t, ...f, levelOf, rowOf };
+  }
+
+  it("counts as Off, whatever it is, and nothing changes in the other Areas", async () => {
+    for (const level of ["see", "suggest", "act"] as const) {
+      const { parentId, childId, levelOf, rowOf } = await setBefore(level);
+      expect([level, await levelOf(parentId), await levelOf(childId), await levelOf(parentId, "tasks")]).toEqual([level, "off", "off", level]);
+      expect(await rowOf("Pat's Agent")).toMatchObject({ levels: { food: level }, actsAs: { food: "off", tasks: level }, asksAgain: ["food"] });
+      expect((await rowOf("Pat")).asksAgain).toBeUndefined();
+    }
+  });
+
+  it("counts once a Parent sets it, to the same level too, for that Agent alone", async () => {
+    const { t, asParent, parentId, childId, levelOf, rowOf } = await setBefore();
+    for (let i = 0; i < 2; i++) await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId: parentId }, area: "food", level: "act" });
+    expect([await levelOf(parentId), await levelOf(childId)]).toEqual(["act", "off"]);
+    expect((await rowOf("Pat's Agent")).asksAgain).toEqual([]);
+    expect((await rowOf("Sam's Agent")).asksAgain).toEqual(["food"]);
+    // Said once in the Activity, as any other change.
+    expect(await t.run(async (ctx) => await ctx.db.query("activity").collect())).toEqual([expect.objectContaining({ action: "access.changed", area: "food", level: "act", subjectName: "Pat" })]);
+    expect(await t.run(async (ctx) => await ctx.db.query("agentAreas").collect())).toHaveLength(1);
+  });
+
+  it("is a question no more once a Parent turns it Off, and a new level counts at once", async () => {
+    const { asParent, childId, levelOf, rowOf } = await setBefore();
+    const set = async (level: "off" | "see") => await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId: childId }, area: "food", level });
+    await set("off");
+    expect((await rowOf("Sam's Agent")).asksAgain).toEqual([]);
+    expect(await levelOf(childId)).toBe("off");
+    await set("see");
+    expect(await levelOf(childId)).toBe("see");
+  });
+
+  // What the code before the tools does, which is there again after a revert: it finds the
+  // row of a level, or makes one.
+  it("is that of a Parent who says yes to the tools, until older code sets another one", async () => {
+    const { t, asParent, childId, levelOf, rowOf } = await setBefore();
+    const set = async (level: "off" | "see" | "act") => await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId: childId }, area: "food", level });
+    const older = async (level: "off" | "see" | "act") =>
+      await t.run(async (ctx) => {
+        const row = await ctx.db.query("access").withIndex("by_subject", (q) => q.eq("subjectKind", "agent").eq("memberId", childId).eq("area", "food")).unique();
+        if ((row?.level ?? "off") === level) return;
+        if (row) await ctx.db.patch("access", row._id, { level });
+        else await ctx.db.insert("access", { subjectKind: "agent", memberId: childId, area: "food", level });
+      });
+    await set("act");
+    // It shows Off there, where an Agent has no tools, and so it is when nobody chose a level.
+    await older("off");
+    expect(await levelOf(childId)).toBe("act");
+    for (const levels of [["act"], ["see"], ["see", "act"], ["see", "off", "act"], ["act", "off"]] as const) {
+      await set("act");
+      for (const level of levels) await older(level);
+      const last = levels.at(-1);
+      expect([levels, await levelOf(childId), (await rowOf("Sam's Agent")).levels.food, (await rowOf("Sam's Agent")).asksAgain]).toEqual([levels, "off", last, last === "off" ? [] : ["food"]]);
+    }
+    await set("see");
+    expect([await levelOf(childId), (await rowOf("Sam's Agent")).levels.food]).toEqual(["see", "see"]);
+  });
+
+  it("is no change to write down where it is Off, and a Parent sets it Off", async () => {
+    const t = newTest();
+    const { asParent, childId } = await familyWithParentAndChild(t);
+    await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId: childId }, area: "food", level: "off" });
+    expect(await t.run(async (ctx) => [await ctx.db.query("activity").collect(), await ctx.db.query("agentAreas").collect()])).toEqual([[], []]);
+  });
+
+  it("goes with a Member who is removed", async () => {
+    const { t, asParent, childId } = await setBefore();
+    await asParent.mutation(api.access.set, { subject: { kind: "agent", memberId: childId }, area: "food", level: "see" });
+    await asParent.mutation(api.members.remove, { memberId: childId });
+    expect(await t.run(async (ctx) => await ctx.db.query("agentAreas").collect())).toEqual([]);
   });
 });
 

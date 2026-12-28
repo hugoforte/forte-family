@@ -321,6 +321,21 @@ describe("the plan", () => {
 });
 
 describe("a change of a Meal", () => {
+  it("is refused once its day is over, also of a Proposal from before, and no Wish comes true by it", async () => {
+    const f = await family();
+    const pizza = { mealId: f.meals.stew, version: 1, food: say("Pizza-word") };
+    await change(f, pizza, "sam");
+    await wishFor(f, f.ids.robin);
+    const wishes = async () => await f.t.run(async (ctx) => (await ctx.db.query("mealWishes").collect()).length);
+    const before = await wishes();
+    vi.setSystemTime(NOW + 3 * 24 * 60 * 60_000);
+    expect(await refusal(change(f, pizza))).toBe("That day is over");
+    const [{ _id: proposalId }] = (await f.as.pat.query(api.proposals.pending, {})).entries;
+    expect(await refusal(f.as.pat.mutation(api.proposals.decide, { proposalId, approve: true }))).toBe("That day is over");
+    expect(await wishes()).toBe(before);
+    expect(await f.t.run(async (ctx) => await ctx.db.get("meals", f.meals.stew))).toMatchObject({ words: "Stew-word", version: 1 });
+  });
+
   it("gives it other food by whoever chose that, and the same people", async () => {
     const f = await family();
     await change(f, { mealId: f.meals.stew, version: 1, who: { eaters: [f.ids.sam], servings: 3 } }, "alex");
