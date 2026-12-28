@@ -123,7 +123,8 @@ const lineOf = async (ctx: QueryCtx, meetingId: Id<"meetings">, key: string): Pr
     .withIndex("by_meeting_key", (q) => q.eq("meetingId", meetingId).eq("key", key))
     .unique();
 
-// Whether it was only started: nothing was written in it, and nothing talked about.
+// Whether it was only started: nothing was written in it or talked about, and no Task came
+// of it.
 export const isEmpty = async (ctx: QueryCtx, meetingId: Id<"meetings">): Promise<boolean> => {
   const item = await ctx.db
     .query("meetingItems")
