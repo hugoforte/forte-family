@@ -17,8 +17,9 @@ vi.mock("convex/react", () => ({
     const name = getFunctionName(query);
     if (name === "push:config") return { publicKey: state.publicKey };
     if (name === "push:isOn") return args === "skip" ? undefined : state.onFor.has((args as { endpoint: string }).endpoint);
-    // The Reminders of Tasks have tests of their own (TaskReminders.test.tsx).
-    if (name === "tasks:isShown") return false;
+    // The Reminders of Tasks have tests of their own (TaskReminders.test.tsx), and that of
+    // the Family Meeting has too (MeetingReminder.test.tsx).
+    if (name === "tasks:isShown" || name === "meetings:isShown") return false;
     throw new Error(`Unexpected query ${name}`);
   },
   useMutation: (mutation: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => {
