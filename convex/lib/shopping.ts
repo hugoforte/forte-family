@@ -11,7 +11,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { levelFor, requireAccess, type Caller } from "./access";
 import { aisleName, moved, orderFrom, parseAisle, parseMove, type Aisle, type AisleInOrder, type AisleMove } from "./aisles";
-import { aisleOf, thingsByName } from "./aisleWords";
+import { aisleOf, isSameThing, thingsByName } from "./aisleWords";
 import { addedBy, askerOf, membersByName, record, viewerOf } from "./foodCaller";
 import { parseToList, type ListedMeal, type ToList } from "./mealRules";
 import { lastListed, markListed, seenMeals, takeBackListed } from "./meals";
@@ -215,15 +215,15 @@ const add: ProposalKind<AddItem> = {
 };
 
 // Of one sentence to an Agent (addItems): all of them or none, with one line for a Parent
-// to say yes to. What somebody put on the list since gets the amount if it has none, as in
-// insertItem.
+// to say yes to. What somebody put on the list since stays as it is, also without an amount:
+// the Parent reads what comes on the list, and nothing of a change to what is there.
 const addMany: ProposalKind<BringIn> = {
   area: "food",
   operation: (_args, caller) => askAs(askerOf(caller), "add"),
   parse: (raw) => ({ items: parseSaid(raw) }),
   summarize: ({ items }) => `Put ${allInWords(items)} on the Shopping List`,
   apply: async (ctx, { items }, caller) => {
-    await putSorted(ctx, caller, sortedAll(await rowsFor(ctx, items), items, () => true), Date.now());
+    await putSorted(ctx, caller, sortedAll(await rowsFor(ctx, items), items, () => false), Date.now());
   },
 };
 
@@ -486,14 +486,18 @@ async function rowsFor(ctx: QueryCtx, items: readonly ItemFields[]): Promise<Row
 }
 
 // An Item by the name that it has on the list, or had until it was Got: "lemons" is the
-// "Lemon" there.
+// "Lemon" there. Two names for one Item, "mangos" and "mangoes" for the "Mango", are
+// refused: one of the two amounts would be lost.
+const TWO_NAMES = "Two of these are the same Item on the Shopping List. Send it once, with the amount that is meant";
 function asOnTheList(rows: readonly Row[], items: readonly ItemFields[]): ItemFields[] {
   const now = Date.now();
   const shown = [...rows.filter(({ status }) => status === "open"), ...rows.filter((row) => isGotLately(row, now))];
   const byWord = new Map(shown.map((row) => [row.words, row.name]));
   const things = thingsByName<string>();
   for (const { name } of shown) things.add(name, name);
-  return items.map((fields) => ({ ...fields, name: byWord.get(wordsOf(fields.name)) ?? things.find(fields.name) ?? fields.name }));
+  const named = items.map((fields) => ({ ...fields, name: byWord.get(wordsOf(fields.name)) ?? things.find(fields.name) ?? fields.name }));
+  if (new Set(named.map(({ name }) => wordsOf(name))).size < named.length) throw new ConvexError(TWO_NAMES);
+  return named;
 }
 
 function sortedAll(rows: readonly Row[], items: readonly ItemFields[], mayAmend: (row: Row) => boolean): Sorted[] {
@@ -547,7 +551,7 @@ async function askedItems(ctx: QueryCtx, caller: Caller): Promise<ItemFields[]> 
   const waiting = (await waitingOf(ctx, caller)).filter(({ kind }) => kind === "items.add");
   return waiting.flatMap(({ args }) => parseSaid(JSON.parse(args)));
 }
-const isAsked = (asked: readonly ItemFields[], { name, amount }: ItemFields) => asked.some((one) => wordsOf(one.name) === wordsOf(name) && (amount === undefined || one.amount === amount));
+const isAsked = (asked: readonly ItemFields[], { name, amount }: ItemFields) => asked.some((one) => isSameThing(one.name, name) && (amount === undefined || one.amount === amount));
 
 // What the caller brought in leaves the list again, but for what somebody got, changed
 // or took off since. The Meals that it was for are to be put on the list again, but for

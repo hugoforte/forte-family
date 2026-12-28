@@ -341,7 +341,7 @@ export function foodTools(ctx: ActionCtx, workosUserId: string): McpTool[] {
     {
       name: "add_to_shopping_list",
       description:
-        "Put Items on the Shopping List: all that the person named in one call. What is there already stays as it is, so to call this again is safe. The answer says what became of each Item: tell the person what did not go on the list too. To tick, change or take off an Item, a person uses the app.",
+        "Put Items on the Shopping List: all that the person named in one call. What is there already stays as it is, so to call this again puts nothing there twice. But what somebody got or took off since comes on the list again: when an answer did not come, look with get_shopping_list first. The answer says what became of each Item: tell the person what did not go on the list too. To tick, change or take off an Item, a person uses the app.",
       inputSchema: {
         type: "object",
         properties: {

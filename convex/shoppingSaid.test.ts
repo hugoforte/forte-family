@@ -77,6 +77,19 @@ describe("one sentence", () => {
     expect(await say(f, "pat", { name: "lemon", amount: "2" })).toMatchObject([{ became: "there", there: { name: "Lemon", amount: "1" } }]);
   });
 
+  // "mangos" and "mangoes" are both the "Mango" there, and not each other.
+  it("is refused where two names are one thing on the list, so that no amount is lost", async () => {
+    const both = [{ name: "mangos", amount: "2" }, { name: "mangoes", amount: "3" }];
+    for (const was of [{ status: "got", gotAt: NOW - 1000 }, { status: "open" }] as const) {
+      const f = await family();
+      await put(f, "Mango", { ...was, addedBy: f.ids.pat });
+      const before = await open(f);
+      expect(await refusal(say(f, "pat", ...both))).toBe("Two of these are the same Item on the Shopping List. Send it once, with the amount that is meant");
+      expect(await open(f)).toEqual(before);
+    }
+    expect(became(await say(await family(), "pat", ...both))).toEqual([["mangos", "on"], ["mangoes", "on"]]);
+  });
+
   it("puts what was Got on the list again, by its name there, and says so for a day", async () => {
     const f = await family();
     const milk = await put(f, "Milk", { status: "got", gotAt: NOW - 1000, gotBy: f.ids.pat, timesBought: 3, amount: "2 l" });
@@ -120,6 +133,16 @@ describe("one sentence at Suggest", () => {
     expect((await waiting(f)).map(({ summary }) => summary)).toContain("Put milk (2 l) and tea on the Shopping List");
   });
 
+  it("asks once too when the thing got another name on the list since", async () => {
+    const f = await family("suggest");
+    const lemons = { name: "lemons", amount: "2" };
+    await say(f, "sam", lemons);
+    await put(f, "Lemon", { status: "got", gotAt: NOW - 1000, gotBy: f.ids.pat, timesBought: 1 });
+    expect(became(await say(f, "sam", lemons))).toEqual([["lemons", "waiting"]]);
+    expect(became(await say(f, "sam", { ...lemons, amount: "3" }))).toEqual([["lemons", "waits"]]);
+    expect(await waiting(f)).toHaveLength(2);
+  });
+
   it("asks for each Agent apart, and again after a no", async () => {
     const f = await family("suggest");
     await say(f, "sam", { name: "milk" });
@@ -129,13 +152,13 @@ describe("one sentence at Suggest", () => {
     expect(became(await say(f, "sam", { name: "milk" }))).toEqual([["milk", "waits"]]);
   });
 
-  it("comes on the list with a yes, but for what somebody put there since, which gets its amount", async () => {
+  it("comes on the list with a yes, and what somebody put there since stays as it is", async () => {
     const f = await family("suggest");
     await say(f, "sam", { name: "milk", amount: "2 l" }, { name: "lemons", amount: "2" }, { name: "tea" });
     await put(f, "Milk", { addedBy: f.ids.pat });
     await put(f, "Lemon", { addedBy: f.ids.pat, amount: "1" });
     await decide(f);
-    expect(await open(f)).toEqual([["Milk", "2 l", "Pat", false], ["Lemon", "1", "Pat", false], ["tea", undefined, "Sam", true]]);
+    expect(await open(f)).toEqual([["Milk", undefined, "Pat", false], ["Lemon", "1", "Pat", false], ["tea", undefined, "Sam", true]]);
     expect(await lines(f)).toEqual([expect.stringContaining("approved"), expect.stringContaining("proposed")]);
   });
 
