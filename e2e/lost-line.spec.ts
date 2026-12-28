@@ -132,10 +132,13 @@ test("a connection that broke is made again, and what was done without it is sen
   await child.context().setOffline(false);
   // The app waits longer after each try that failed.
   await expect(row(parent, ticked)).toContainText("Got by Sam Example", { timeout: 20_000 });
+  // Its time for Undo begins only now. The Parent's row stays as Got for some seconds.
+  await child.getByRole("button", { name: `Undo: ${ticked}` }).click();
+  await expect(box(parent, ticked)).not.toBeChecked({ timeout: 20_000 });
   await expect(box(parent, added)).toBeVisible();
   await expect(child.getByText("not sent yet")).toHaveCount(0);
   await expect(child.getByText(/^No connection\./)).toHaveCount(0);
   expect(sockets.length, "connections made again").toBeGreaterThan(before);
   for (const page of [parent, child]) await expect(row(page, added)).toHaveCount(1);
-  await takeOff(parent, added);
+  for (const name of [ticked, added]) await takeOff(parent, name);
 });

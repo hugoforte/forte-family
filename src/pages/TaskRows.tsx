@@ -4,6 +4,7 @@ import type { Doc } from "../../convex/_generated/dataModel";
 import { CalendarDot } from "../design/calendarUi";
 import { Icon } from "../design/Icon";
 import { useNow } from "../design/notices";
+import { UndoPlace } from "../design/UndoPlace";
 import { asAdded, doneText, dueText, everyText, isLate, seenText } from "../lib/tasks";
 import { deviceTimeZone } from "../lib/time";
 import { useHasMoved } from "./hasMoved";
@@ -25,7 +26,8 @@ export function TickBox({ title, isDone, onTick }: { title: string; isDone: bool
 }
 
 // It is gone once it is pressed: the focus goes to the box of its Task.
-export function UndoButton({ title, onUndo }: { title: string; onUndo: () => void }) {
+export function UndoButton({ title, isReady, onUndo }: { title: string; isReady: boolean; onUndo: () => void }) {
+  if (!isReady) return <UndoPlace />;
   function press(button: HTMLElement) {
     button.closest("[data-task]")?.querySelector<HTMLElement>("[role=checkbox]")?.focus({ preventScroll: true });
     onUndo();
@@ -97,7 +99,7 @@ function TaskLine({ row, viewer, list, zone, card, onTick }: { row: TaskRow; vie
         )}
         {details.length > 0 && <span className="meta subline">{details.join(" · ")}</span>}
       </Link>
-      {change?.done && <UndoButton title={row.title} onUndo={() => undo(row._id)} />}
+      {change?.done && <UndoButton title={row.title} isReady={change.doneAt !== undefined} onUndo={() => undo(row._id)} />}
       {card?.button}
     </>
   );

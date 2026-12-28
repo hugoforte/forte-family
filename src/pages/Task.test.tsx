@@ -144,6 +144,20 @@ describe("the page of a Task", () => {
     expect(box("Pack for the lake")).toBeChecked();
   });
 
+  it("offers no Undo for a tick that somebody else set at the same moment", async () => {
+    let answer = () => {};
+    backend.answer = new Promise((resolve) => (answer = resolve));
+    show();
+    await tick("Pack for the lake");
+    noButton(/Undo/);
+    backend.tasks = backend.tasks.map((t) => (t._id === "lake" ? { ...t, doneAt: Date.now(), doneById: "kim" } : t));
+    await act(async () => answer());
+    refresh();
+    expect(screen.getByText(/^Done by Kim Marlowe/)).toBeInTheDocument();
+    noButton(/Undo/);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("ticks a subtask at once, one time for two taps in a hurry, and puts it back when it is not saved", async () => {
     let answer = () => {};
     backend.answer = new Promise((resolve) => (answer = resolve));
