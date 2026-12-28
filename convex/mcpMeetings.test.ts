@@ -7,6 +7,8 @@ import type { Id } from "./_generated/dataModel";
 import { ACCESS_LEVELS, AREAS, type AccessLevel } from "./lib/accessRules";
 import { isOfAgent, MAX_AGENDA_TEXT, MAX_OF_AGENT, MAX_OPEN_OF_ONE, OF_AGENT_MS } from "./lib/meetingRules";
 import { describeActivity } from "../src/lib/activity";
+import { addForAgent, ONLY_AN_AGENT } from "./lib/meetings";
+import { MAX_MEMBERS } from "./members";
 import { TOOLS } from "./mcpDoor";
 import { MEETING_TOOLS } from "./mcpMeetings";
 import { endpointOf, useTool } from "./test.setup";
@@ -124,6 +126,15 @@ describe("the tool for Meetings", () => {
 });
 
 describe("what an Agent put on the agenda", () => {
+  it("comes that way from the Agent of a Member alone", async () => {
+    const f = await family();
+    await f.t.run(async (ctx) => {
+      const member = (await ctx.db.get("members", f.ids.sam))!;
+      for (const caller of [{ kind: "member", member }, { kind: "familyAgent" }] as const) expect(await refusal(addForAgent(ctx, caller, { text: "Pick a movie" }))).toBe(ONLY_AN_AGENT);
+    });
+    expect(await rows(f)).toEqual([]);
+  });
+
   it("says so to everybody, and whose Agent it was to that Member alone", async () => {
     const f = await family();
     await use(f, CHILD);
@@ -204,6 +215,13 @@ describe("how much an Agent puts there", () => {
     expect(await open(f)).toHaveLength(1);
     expect((await counted(f))[0].times).toHaveLength(MAX_OF_AGENT);
   });
+
+  it("counts the same words again there too, or the refusal would say that a Parent decided them", async () => {
+    const f = await family("suggest");
+    for (let i = 0; i < MAX_OF_AGENT; i++) await use(f, CHILD);
+    expect(await waiting(f)).toHaveLength(1);
+    expect(await said(use(f, CHILD))).toBe(`refused: ${TOO_MANY}`);
+  });
 });
 
 describe("the same call again", () => {
@@ -226,6 +244,12 @@ describe("the same call again", () => {
     await use(f, CHILD);
     const [{ key, version }] = (await agenda(f, "pat")).open;
     await f.as.pat.mutation(api.meetings.move, { key, version: version!, deed: "takeOut" });
+    expect(await use(f, CHILD)).toEqual(ADDED);
+    expect(await open(f)).toEqual(["Pick a movie"]);
+    // And once its Member kept that one for the Parents, where it is open too.
+    const again = (await agenda(f, "sam")).open[0];
+    await f.as.sam.mutation(api.meetings.change, { key: again.key, version: again.version!, text: "Pick a movie", shownTo: "parents" });
+    expect(await open(f)).toEqual([]);
     expect(await use(f, CHILD)).toEqual(ADDED);
     expect(await open(f)).toEqual(["Pick a movie"]);
   });
@@ -332,6 +356,13 @@ describe("an Agent that ran wild", () => {
     await setMember(f, "sam", "see");
     expect(await refusal(clear(f, "sam", []))).toBe("Access to Meetings is See: no changes");
   });
+
+  it("is a list of no more than an agenda has", async () => {
+    const f = await family();
+    const list = (length: number) => Array.from({ length }, (_, i) => ({ key: `k${i}`, version: 1 }));
+    expect(await clear(f, "pat", list(MAX_MEMBERS * MAX_OPEN_OF_ONE))).toEqual({ status: "applied" });
+    expect(await refusal(clear(f, "pat", list(MAX_MEMBERS * MAX_OPEN_OF_ONE + 1)))).toBe("Expected a list of Agenda Items");
+  });
 });
 
 describe("what an Agent put there, at the table", () => {
@@ -339,9 +370,9 @@ describe("what an Agent put there, at the table", () => {
 
   it("is on the agenda of a Meeting that is under way, and says so in it and afterwards", async () => {
     const f = await family();
-    await use(f, CHILD, { text: "Before" });
+    await use(f, PARENT, { text: "Before" });
     await f.as.pat.mutation(api.familyMeeting.start, {});
-    await use(f, CHILD, { text: "Meanwhile" });
+    await use(f, PARENT, { text: "Meanwhile" });
     const { id, step, items } = await now(f);
     expect(items.map((item) => [item.text, isOfAgent(item)]).sort()).toEqual([["Before", true], ["Meanwhile", true]]);
     const first = items.find(({ text }) => text === "Before")!;
@@ -350,11 +381,12 @@ describe("what an Agent put there, at the table", () => {
     await f.as.pat.mutation(api.familyMeeting.end, { meeting: id });
     const record = await f.as.robin.query(api.familyMeeting.record, { meeting: id });
     expect(record.items.map((item) => [item.text, isOfAgent(item)])).toEqual([["Before", true]]);
-    expect(JSON.stringify([items, record.items])).not.toMatch(/Sam/);
+    expect(JSON.stringify([items, record.items])).not.toMatch(/Pat/);
     // The same words again are for the next Meeting.
-    expect(await use(f, CHILD, { text: "Before" })).toEqual(ADDED);
+    expect(await use(f, PARENT, { text: "Before" })).toEqual(ADDED);
     expect(await open(f)).toEqual(["Before", "Meanwhile"]);
     // It goes back as what it was, also while the 30 of its Member are at the most.
+    for (let i = 0; i < MAX_OPEN_OF_ONE; i++) await f.as.pat.mutation(api.meetings.add, { text: `hand ${i}`, shownTo: "everyone" });
     await f.as.pat.mutation(api.familyMeeting.bringBack, { meeting: id, item: first.key });
     expect((await agenda(f)).open.filter(isOfAgent)).toHaveLength(3);
   });

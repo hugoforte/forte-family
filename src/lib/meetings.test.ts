@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { END, IMPROVE, LOOK_BACK } from "../../convex/lib/familyMeetingRules";
 import { dayOf } from "../../convex/lib/repeat";
-import { fromTimeInput, longDay, meetingDay, minutesSoFar, nextMeetingText, nextTime, placeName, toTimeInput, weekdayName, WORDLESS } from "./meetings";
+import { byAgentText, fromTimeInput, longDay, meetingDay, minutesSoFar, nextMeetingText, nextTime, placeName, toTimeInput, weekdayName, WORDLESS } from "./meetings";
 
 const zone = (timeZone: string) =>
   vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockImplementation(() => ({ timeZone }) as Intl.ResolvedDateTimeFormatOptions);
@@ -23,6 +23,11 @@ describe("the words for the Family Meeting", () => {
   });
 
   it("take an empty field for no time", () => expect(fromTimeInput("")).toBeUndefined());
+
+  it("say that an Agent put it there, as long as there are words of it", () => {
+    const key = "a-agent";
+    expect([{ key }, { key: "a" }, { key, isWordless: true as const }, { key, isGone: true as const }, undefined].map(byAgentText)).toEqual(["An Agent put this on the agenda", undefined, undefined, undefined, undefined]);
+  });
 
   it("name each place of a Meeting, and one without words", () => {
     const items = [{ key: "a", text: "A later bedtime" }, { key: "b", text: "", isWordless: true as const }];

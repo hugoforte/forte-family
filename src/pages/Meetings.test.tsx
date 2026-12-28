@@ -578,6 +578,7 @@ describe("what Agents put on the agenda", () => {
     expect(has(/^Take these/)).toBe(false);
     cleanup();
     show(theo);
+    expect(document.body.textContent).toContain("Your Agent put 5 of these on the agenda.");
     await press("Take these 5 off");
     expect(confirm.mock.lastCall![0]).toBe("Take all 5 that your Agent put here off for good? They cannot be put back.");
     expect(rows()).toEqual([5, 6, 7].map((n) => `Thing ${n}: ${MARK}`));
