@@ -60,7 +60,7 @@ describe("the way to the Family Meeting", () => {
       expect([path, /\bconsole\b/.test(sources[path])]).toEqual([path, false]);
       // Each is a text, or the name of one in these files, with nothing in it but a limit.
       const texts = `${sources["lib/meetings.ts"]}\n${sources[path]}`;
-      const names = ["PROPOSAL_ANSWERED", "NO_SUCH_TASK", ...[...texts.matchAll(/^(?:export )?const ([A-Z_]+) = "[^"$]*";$/gm)].map(([, name]) => name)];
+      const names = ["PROPOSAL_ANSWERED", "NO_SUCH_TASK", "CAME_OF_PARENTS", ...[...texts.matchAll(/^(?:export )?const ([A-Z_]+) = "[^"$]*";$/gm)].map(([, name]) => name)];
       for (const [, said] of sources[path].matchAll(/new (?:Convex)?Error\((.*?)\);?$/gm)) {
         const plain = names.reduce((text, name) => text.replace(new RegExp(`\\b${name}\\b`, "g"), '"x"'), said.replace(/\$\{MAX_\w+\}/g, ""));
         expect([path, plain]).toEqual([path, expect.stringMatching(/^((viewer\.level === "suggest"|isOn\(meeting\)) \? )?("[^"]*"|`[^`$]*`)( : "[^"]*")?$/)]);

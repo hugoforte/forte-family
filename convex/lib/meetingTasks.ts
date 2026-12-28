@@ -9,7 +9,7 @@
 import { ConvexError } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import { MAX_ACTION_ITEMS } from "./familyMeetingRules";
+import { CAME_OF_PARENTS, MAX_ACTION_ITEMS } from "./familyMeetingRules";
 import { isOfParents } from "./meetingUnderWay";
 import { taskForEveryone, taskForParents, type TaskForEveryone } from "./taskAccess";
 
@@ -146,7 +146,6 @@ export async function isTaskOf(ctx: QueryCtx, meetingId: Id<"meetings">, taskId:
   return (await rowsOf(ctx, meetingId)).some((row) => row.taskId === taskId);
 }
 
-export const CAME_OF_PARENTS = "This came of a Parents' Meeting. Load the page again, then say once more who sees it";
 // Before a Child sees one of these Tasks: whoever shows it said that they know where it came
 // from, because its words were written for the Parents.
 export async function requireTold(ctx: MutationCtx, taskIds: readonly Id<"tasks">[], isTold: boolean): Promise<void> {

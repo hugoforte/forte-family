@@ -31,9 +31,8 @@ import {
   startMeeting,
   takeBackTask,
 } from "./lib/familyMeeting";
-import { END, IMPROVE, type LineKind } from "./lib/familyMeetingRules";
+import { CAME_OF_PARENTS, END, IMPROVE, type LineKind } from "./lib/familyMeetingRules";
 import { NO_AGENT } from "./lib/meetings";
-import { CAME_OF_PARENTS } from "./lib/meetingTasks";
 import { PARENTS_KIND } from "./lib/meetingUnderWay";
 import { NO_SUCH_TASK } from "./lib/taskAccess";
 import * as parentsFunctions from "./parentsMeeting";
@@ -232,12 +231,12 @@ describe("a Parents' Meeting", () => {
     expect((await rowsOf(f, "meetingItems")).map(({ key, text, addedBy }) => [key, text, addedBy])).toEqual([["b-sam", "", undefined], ["c-sam", "", undefined]]);
     const items = async () => (await record(f, meeting)).items;
     expect(await items()).toEqual([
-      { key: "b-sam", text: "b-sam-word", from: "Sam", isTalked: true },
-      { key: "c-sam", text: "c-sam-word", isTalked: true },
+      { key: "b-sam", text: "b-sam-word", from: "Sam", isTalked: true, stays: true },
+      { key: "c-sam", text: "c-sam-word", isTalked: true, stays: true },
     ]);
     // Sam changes it, gives it to everyone, and takes it off, and is told no more than ever.
     await f.as.sam.mutation(api.meetings.change, { key: "b-sam", version: 1, text: "better-word", shownTo: "parents" });
-    expect((await items())[0]).toEqual({ key: "b-sam", text: "better-word", from: "Sam", isTalked: true });
+    expect((await items())[0]).toEqual({ key: "b-sam", text: "better-word", from: "Sam", isTalked: true, stays: true });
     await f.as.sam.mutation(api.meetings.change, { key: "b-sam", version: 2, text: "better-word", shownTo: "everyone" });
     expect((await items())[0]).toMatchObject({ text: "better-word" });
     expect(await f.as.sam.mutation(api.meetings.takeOff, { key: "b-sam", version: 3 })).toMatchObject({ status: "applied" });

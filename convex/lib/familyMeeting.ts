@@ -162,14 +162,16 @@ const shownLine = (seat: Seat, meeting: Meeting, { key, kind, text, ...line }: L
 });
 const byAge = (a: { _creationTime: number }, b: { _creationTime: number }) => a._creationTime - b._creationTime;
 
-// `from` and `isGone` only in a Parents' Meeting: whose words of a Child they are, and that
-// what it was about is not on the agenda any more, where its words were.
-export type MeetingItem = { key: string; text: string; isTalked: boolean; isWordless?: true; from?: string; isGone?: true };
+// The last three only in a Parents' Meeting: whose words of a Child they are, that it stays on
+// the agenda all the time, and that it is not there any more, where its words were.
+export type MeetingItem = { key: string; text: string; isTalked: boolean; isWordless?: true; from?: string; stays?: true; isGone?: true };
 const isOnAgenda = ({ text, isWordless }: Item): boolean => text === "" && !isWordless;
 async function dealtWith(ctx: QueryCtx, item: Item): Promise<MeetingItem> {
   const { key, text, isWordless } = item;
   const talked = { key, text, isTalked: true, ...(isWordless && { isWordless: true as const }) };
-  return isOnAgenda(item) ? { ...talked, ...((await wordsForParents(ctx, key)) ?? { isGone: true as const }) } : talked;
+  if (!isOnAgenda(item)) return talked;
+  const there = await wordsForParents(ctx, key);
+  return there ? { ...talked, ...there, stays: true } : { ...talked, isGone: true };
 }
 const itemsIn = async (ctx: QueryCtx, meetingId: Id<"meetings">): Promise<MeetingItem[]> =>
   await Promise.all((await itemsOf(ctx, meetingId)).sort(byAge).map(async (item) => await dealtWith(ctx, item)));
