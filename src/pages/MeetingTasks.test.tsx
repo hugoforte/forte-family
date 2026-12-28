@@ -177,8 +177,8 @@ describe("a line that becomes a Task", () => {
     expect(has("Add the Task")).toBe(false);
     expect(form().textContent).toContain("A Parent looks at it first. Then everyone sees the Task.");
     await press("Ask for the Task");
-    expect(text()).toContain("A Parent is asked. After a yes it is a Task for Mia Marlowe, by Sun, Jan 17.");
-    expect(row("Buy cat food").textContent).toBe("Buy cat foodA Parent is asked for a Task");
+    expect(text()).toContain("A Parent is asked: it waits under Proposals. After a yes it is a Task for Mia Marlowe, by Sun, Jan 17.");
+    expect(row("Buy cat food").textContent).toBe("Buy cat foodA Task waits for a Parent, under Proposals");
     // As in Tasks, there is no way back but a Parent's no.
     expect(has("Take it back")).toBe(false);
   });
@@ -271,6 +271,21 @@ describe("a line that becomes a Task", () => {
     expect(calls("makeTask")).toEqual([]);
     set({ answers: {} });
     expect(has("Add the Task")).toBe(true);
+  });
+
+  // The next Meeting shows how it stands, and what somebody wrote into it stands there too.
+  it("says so when a name is in its words, which the next Meeting reads out", async () => {
+    show(mia);
+    const HINT = "There is a name in it. The next Meeting shows these words and whether it is done, so say who does it above, and not here.";
+    await press("Make a Task", row("Theo starts"));
+    expect(form().textContent).toContain(HINT);
+    for (const [words, isNamed] of [["Start", false], ["theo's turn", true], ["Theology homework", false], ["Ask Dana, please", true], ["Theo Marlowe", true], ["Marlowe", false]] as const) {
+      type(words, "What is to do?");
+      expect([words, form().textContent!.includes(HINT)]).toEqual([words, isNamed]);
+    }
+    type("Ask Dana, please", "What is to do?");
+    await press("Add the Task");
+    expect(calls("makeTask")).toMatchObject([{ title: "Ask Dana, please" }]);
   });
 
   it("gives the focus back to its button after Cancel", async () => {
@@ -491,7 +506,7 @@ describe("what the Meeting says of its Tasks", () => {
     for (const viewer of [dana, kim, theo, mia]) {
       show(viewer);
       expect(list("Who does what")).toEqual(["Buy cat foodMia Marlowe, by yesterday", "Ask GrandmaAnyone, by tomorrow"]);
-      expect(text()).toContain("A Parent is asked for one more Task.");
+      expect(text()).toContain("One more Task waits for a Parent, under Proposals.");
       expect(text()).not.toMatch(/secret|late\b|open|done/i);
       cleanup();
     }
@@ -653,8 +668,7 @@ describe("what the next Meeting begins with", () => {
   });
 
   it("is still there when a Child held a small Meeting since, and says when it was of several", async () => {
-    const DAY = 24 * 60 * 60_000;
-    const small = { ...over(), id: "m3", startedAt: over().startedAt + DAY, lastChangeAt: over().startedAt + DAY, endedAt: over().startedAt + DAY };
+    const small = over({ id: "m3", startedAt: NOW - 6 * DAY, lastChangeAt: NOW - 6 * DAY, endedAt: NOW - 6 * DAY });
     set({ meetings: [over(), small], lines: [line("line-play", "We play Meeting", { meeting: "m3", place: IMPROVE })], actions: LAST });
     show(theo, "/meetings");
     read();
@@ -675,10 +689,15 @@ describe("what the next Meeting begins with", () => {
     read();
   });
 
-  it("leads to each Task, where it gets another day", () => {
+  it("leads to each Task, where it is done or gets another day, and back", async () => {
     set({ meetings: [over(), meeting({ current: LOOK_BACK })], actions: LAST });
-    show(mia);
+    const router = show(mia);
     expect(screen.getByRole("link", { name: "Buy cat food" })).toHaveAttribute("href", "/tasks/task/t1");
+    await act(async () => void fireEvent.click(screen.getByRole("link", { name: "Buy cat food" })));
+    expect(JSON.stringify(router.state.location)).not.toMatch(/cat food/);
+    await act(async () => void fireEvent.click(screen.getByRole("link", { name: "Back to Family Meeting" })));
+    expect(router.state.location.pathname).toBe("/meetings/now");
+    expect(at()).toBe("What we said we would do");
     expect(text()).toContain("What is still open can get help, another day, or be let go. A press on it leads there.");
   });
 

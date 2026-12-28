@@ -37,7 +37,7 @@ export function TaskMark({ tasks, line }: { tasks: Tasks; line: string }) {
   const now = useNow();
   const task = taskOf(tasks, line);
   if (task) return <span className="meta subline">Task for {`${task.who ?? "Anyone"}${byDay(task, now)}`}</span>;
-  return isAsked(tasks, line) ? <span className="meta subline">A Parent is asked for a Task</span> : null;
+  return isAsked(tasks, line) ? <span className="meta subline">A Task waits for a Parent, under Proposals</span> : null;
 }
 
 type OfLine = { tasks: Tasks; meeting: string; place: string; line: { key: string; text: string } };
@@ -72,6 +72,7 @@ export function MakeTask({ tasks, meeting, place, line: { key, text } }: OfLine)
 
 const TITLE = "What is to do?";
 const first = (name: string) => name.split(" ")[0];
+const wordsOf = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u);
 
 // For whom, by when, and what, with an answer to each before anybody presses. The phone can
 // lie on the table, so it says a name where another form says "Me". `isGone` once the line
@@ -95,6 +96,7 @@ export function TaskForm({ tasks, isGone = false }: { tasks: Tasks; isGone?: boo
   const dueDay = { next: next.day, tomorrow: today + 1, none: undefined, other: fromDateInput(typed.day) }[typed.by];
   const who = members?.find(({ _id }) => _id === typed.assigneeId);
   const asks = tasks?.add === "propose" || (viewer?.role === "child" && who !== undefined && who._id !== viewer._id);
+  const isNamed = members?.some(({ name }) => wordsOf(typed.title).includes(first(name).toLowerCase())) === true;
   const isKnown = Boolean(viewer && members && tasks);
   // While it is on its way that is this one.
   const isMade = !saving && cameOf(tasks, line);
@@ -113,7 +115,7 @@ export function TaskForm({ tasks, isGone = false }: { tasks: Tasks; isGone?: boo
       const made = await make({ meeting, line, title, ...(who && { assigneeId: who._id }), ...(dueDay !== undefined && { dueDay }) });
       settle(opened!, null);
       if (made.status === "applied") say({ news: { at: "task", text: `It is a Task for ${whom}.`, made: { meeting, task: made.task } } });
-      else say({ news: { at: "task", text: made.status === "proposed" ? `A Parent is asked. After a yes it is a Task for ${whom}.` : "Somebody made a Task of this line a moment before, so there is one." } });
+      else say({ news: { at: "task", text: made.status === "proposed" ? `A Parent is asked: it waits under Proposals. After a yes it is a Task for ${whom}.` : "Somebody made a Task of this line a moment before, so there is one." } });
     } catch (err) {
       if (!(err instanceof ConvexError)) console.error("A Task could not be made in a Family Meeting");
       settle(opened!, userMessage(err));
@@ -170,6 +172,8 @@ export function TaskForm({ tasks, isGone = false }: { tasks: Tasks; isGone?: boo
           className="textarea"
         />
       </label>
+      {/* No answer of the Meeting has a name with how a Task stands. These words could. */}
+      {isNamed && <p className="meta">There is a name in it. The next Meeting shows these words and whether it is done, so say who does it above, and not here.</p>}
       {typed.title.trim().length > MAX_TASK_TITLE && <p className="meta">A Task has at most {MAX_TASK_TITLE} characters. Say it shorter.</p>}
       {isOver ? (
         <p role="alert" className="form-msg alert-msg">
@@ -280,16 +284,20 @@ export function WhoDoesWhat({ tasks, level }: { tasks: Tasks; level: "h2" | "h3"
           ))}
         </ul>
       )}
-      {tasks.asked.length > 0 && <p className="meta">{tasks.asked.length === 1 ? "A Parent is asked for one more Task." : `A Parent is asked for ${tasks.asked.length} more Tasks.`}</p>}
+      {tasks.asked.length > 0 && <p className="meta">{tasks.asked.length === 1 ? "One more Task waits" : `${tasks.asked.length} more Tasks wait`} for a Parent, under Proposals.</p>}
     </>
   );
 }
 
-const TaskLink = ({ id, title }: { id: string; title: string }) => (
-  <Link to={pathOf(id)} dir="auto" className="action-link">
-    {title}
-  </Link>
-);
+// The way back from there is to this page (AppShell.tsx): the Meeting goes on meanwhile.
+function TaskLink({ id, title }: { id: string; title: string }) {
+  const { pathname } = useLocation();
+  return (
+    <Link to={pathOf(id)} state={{ meeting: pathname }} dir="auto" className="action-link">
+      {title}
+    </Link>
+  );
+}
 
 // --- What the next one begins with. ------------------------------------------------------------
 
