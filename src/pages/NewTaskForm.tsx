@@ -4,8 +4,8 @@ import { useMutation } from "convex/react";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
-import { whoSees, type TaskShownTo } from "../../convex/lib/taskRules";
-import { NamesLost, UnnamedOption, useMembers } from "../design/familyNames";
+import { isOwnersAlone, whoSees, type TaskShownTo } from "../../convex/lib/taskRules";
+import { NamesLost, UnnamedOption, useMembers, type Members } from "../design/familyNames";
 import { userMessage } from "../lib/errors";
 import { seenChoices, seenText } from "../lib/tasks";
 import { fromDateInput } from "../lib/time";
@@ -44,9 +44,13 @@ export function NewTaskForm({ viewer, asks, pathname, into }: Props) {
   // In a Project nobody can be given a Task that they would not see.
   const seers = project ? whoSees(members ?? [], project) : (members ?? []);
   const others = (members ?? []).filter((m) => m._id !== viewer._id && (seers.includes(m) || m._id === typed.assigneeId));
+  // The names as they came last: for whom a new one is does not change when they go.
+  const last = useRef<Members>(undefined);
+  if (members) last.current = members;
   // On the own list a new one is one's own, as in a Project that nobody else sees;
-  // elsewhere it is for Anyone.
-  const isAlone = project ? seers.length === 1 : list === "mine";
+  // elsewhere it is for Anyone. Before any name came, only a Private Project is known
+  // to be seen by nobody else.
+  const isAlone = project ? (last.current ? whoSees(last.current, project).length === 1 : isOwnersAlone(project)) : list === "mine";
   const assigneeId = typed.assigneeId ?? (isAlone ? viewer._id : "");
   const isForOther = assigneeId !== "" && assigneeId !== viewer._id;
   const asksParent = asks || (isChild && isForOther);

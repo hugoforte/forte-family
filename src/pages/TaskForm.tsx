@@ -4,7 +4,7 @@ import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
-import { MAX_TASK_NOTES, sameAudience, whoSees, type ShownTask, type TaskShownTo } from "../../convex/lib/taskRules";
+import { isSeenByNoMore, MAX_TASK_NOTES, sameAudience, whoSees, type ShownTask, type TaskShownTo } from "../../convex/lib/taskRules";
 import { LoadedCurrent, SaveProblem } from "../design/changedSince";
 import { NamesLost, UnnamedOption, useMembers } from "../design/familyNames";
 import { NoConnection } from "../design/healthUi";
@@ -83,7 +83,10 @@ export function TaskForm({ viewer, live, onDone }: { viewer: Doc<"members">; liv
   // waits for all that is asked then.
   const isShownAnew = opened !== null && current !== null && (typed.projectId !== (current.project?._id ?? "") || current.project?.shownTo !== opened.project?.shownTo);
   const waits = (isProjectGone && answer === undefined) || ((isProjectGone || isShownAnew) && !members && !isLost);
-  const isStuck = isLost && isShownAnew;
+  // In no Project it is shown as "Who sees it" says, which asks nothing more. Without the
+  // names it is shown to nobody new all the same.
+  const isShownToMore = opened !== null && current !== null && !isShownAnew && !current.project && !isSeenByNoMore([], { ...shownOf(current), shownTo: typed.shownTo }, shownOf(current));
+  const isStuck = isLost && (isShownAnew || isShownToMore);
 
   // Why it cannot be saved like this, and what is asked first.
   function agree(): boolean {

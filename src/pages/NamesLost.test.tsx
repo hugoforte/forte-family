@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
-import { backend, dana, project, refresh, startBackend, task, template } from "../test/taskBackend";
+import { backend, dana, project, refresh, startBackend, task, template, theo } from "../test/taskBackend";
 
 vi.mock("convex/react", async () => (await import("../test/taskBackend")).convexReact);
 vi.mock("@workos-inc/authkit-react", () => ({ useAuth: () => ({ user: null, signOut: () => {} }) }));
@@ -134,6 +134,36 @@ describe("a Task", () => {
     expect(asked).toEqual([expect.stringContaining("Kim Marlowe, Theo Marlowe, and Mia Marlowe will see this Task.")]);
     expect(sent("tasks:change")).toEqual([expect.objectContaining({ notes: "With candles", shownTo: "everyone" })]);
   });
+
+  it("in no Project is shown to nobody new until the names are back, and to fewer at any time", async () => {
+    show("/tasks/task/gift");
+    await press("Change");
+    type("Who sees it", "everyone");
+    fail();
+    expect(alerts()).toEqual([`${LOST} So you cannot change who sees this Task now. ${KEPT}`]);
+    expect(button("Save")).toHaveAttribute("aria-disabled", "true");
+    await press("Save");
+    expect(sent("tasks:change")).toEqual([]);
+    type("Who sees it", "owner");
+    expect(alerts()).toEqual([LOST]);
+    await press("Save");
+    expect(sent("tasks:change")).toEqual([expect.objectContaining({ shownTo: "owner" })]);
+  });
+});
+
+describe("a Task that stays in its Project after all", () => {
+  it("is saved, whoever was picked to see it outside", async () => {
+    show("/tasks/task/party");
+    await press("Change");
+    type("Project", "");
+    type("Who sees it", "everyone");
+    type("Project", "surprise");
+    type("Notes", "With candles");
+    fail();
+    expect(alerts()).toEqual([LOST]);
+    await press("Save");
+    expect(sent("tasks:change")).toEqual([expect.objectContaining({ projectId: "surprise", shownTo: "owner", notes: "With candles" })]);
+  });
 });
 
 describe("Make it a Chore", () => {
@@ -238,6 +268,58 @@ describe.each(["/tasks", "/tasks/project/trip"])("a new Task on %s", (at) => {
     type("For", "dana");
     fail();
     expect(names("For")).toEqual(["Me", "Anyone"]);
+  });
+});
+
+// Whom it is for is chosen by who sees the Project, and nobody looks at that again.
+describe("a new Task in a Project that nobody else sees", () => {
+  it("stays for oneself when the names go", async () => {
+    show("/tasks/project/surprise");
+    type("Add a Task", "Blow up the balloons");
+    expect(picked("For")).toBe("Me");
+    fail();
+    expect([alerts(), picked("For")]).toEqual([[LOST], "Me"]);
+    await press("Add");
+    expect(sent("tasks:add")).toEqual([expect.objectContaining({ assigneeId: "dana", shownTo: "owner" })]);
+  });
+
+  it.each(["loading", new Error("Server Error")])("is for oneself when the names never came: %s", async (answer) => {
+    backend.answers["members:list"] = answer;
+    show("/tasks/project/surprise");
+    type("Add a Task", "Blow up the balloons");
+    expect(picked("For")).toBe("Me");
+    await press("Add");
+    expect(sent("tasks:add")).toEqual([expect.objectContaining({ assigneeId: "dana" })]);
+  });
+
+  it("is for Anyone where others see the Project, also when the names never came", async () => {
+    backend.answers["members:list"] = new Error("Server Error");
+    show("/tasks/project/trip");
+    type("Add a Task", "Find the map");
+    expect(picked("For")).toBe("Anyone");
+    await press("Add");
+    expect(sent("tasks:add")[0]).not.toHaveProperty("assigneeId");
+  });
+
+  it("is for Anyone in that of a Child, which the Parents see", async () => {
+    backend.viewer = theo;
+    backend.projects = [project("hut", "Tree hut", { ownerId: "theo", shownTo: "owner" })];
+    backend.answers["members:list"] = new Error("Server Error");
+    show("/tasks/project/hut");
+    type("Add a Task", "Find a rope");
+    expect(picked("For")).toBe("Anyone");
+    mend();
+    expect(picked("For")).toBe("Anyone");
+  });
+
+  it("stays for oneself in one for the Parents when there is no other", async () => {
+    backend.answers["members:list"] = [dana, theo];
+    backend.projects = [...backend.projects, project("roof", "The roof", { shownTo: "parents" })];
+    show("/tasks/project/roof");
+    type("Add a Task", "Call the roofer");
+    expect(picked("For")).toBe("Me");
+    fail();
+    expect(picked("For")).toBe("Me");
   });
 });
 
