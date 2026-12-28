@@ -113,6 +113,13 @@ describe("the week ahead, in the Family Meeting", () => {
     expect(within(part("chores")!).getAllByRole("link").map((one) => one.textContent)).toEqual(links);
   });
 
+  it("says what is on the pages of Chores and Rewards before the links to them", () => {
+    show();
+    const words = said("chores")!;
+    expect(words).toMatch(/names and Points/);
+    expect(words.indexOf("names and Points")).toBeLessThan(words.indexOf("something to confirm"));
+  });
+
   it.each([
     [{ count: 1, more: false }, "1 thing is on it."],
     [{ count: 20, more: true }, "More than 20 things are on it."],

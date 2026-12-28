@@ -127,9 +127,9 @@ function Late({ found: { tasks, more } }: TasksFound) {
 function ChoresAndRewards({ found: { toConfirm, toGive } }: { found: NonNullable<Answers["chores"]> }) {
   return (
     <>
+      <p className="meta">A press opens a page with names and Points. Do that when this phone is not on the table.</p>
       {toConfirm && <PlaceLink to="/chores">A Parent has something to confirm under Chores</PlaceLink>}
       {toGive && <PlaceLink to="/chores/rewards">A Parent has something to give under Rewards</PlaceLink>}
-      <p className="meta">Those pages have names and Points. Open them when this phone is not on the table.</p>
     </>
   );
 }
