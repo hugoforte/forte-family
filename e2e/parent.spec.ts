@@ -1206,6 +1206,9 @@ test("a Parent writes a Note, reads it, deletes it, and brings it back on a page
   const form = page.getByRole("form", { name: "New Note" });
   await expect(form.getByText("Not for passwords or door codes.")).toBeVisible();
   await form.getByLabel("Title").fill(title);
+  // The key on a phone's keyboard does not add the Note before its writer saw who reads it.
+  await form.getByLabel("Title").press("Enter");
+  await expect(form.getByLabel("Text")).toBeFocused();
   await form.getByLabel("Text").fill("When it drips:\n- Close the red valve\n- The bucket is in the shed");
   await expectPhoneLayout(page);
   await form.getByRole("button", { name: "Add", exact: true }).click();

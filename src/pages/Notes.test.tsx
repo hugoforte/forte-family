@@ -130,10 +130,13 @@ describe("the list", () => {
     for (const name of ["New Note", "Sizes", "For the sitter"]) expect(has(name)).toBe(false);
   });
 
-  it("has a search from the eighth Note on, over the titles and the words", async () => {
+  const forAll = (count: number) => Array.from({ length: count }, (_, i) => note(`all${i}`, `Shelf ${i}`));
+
+  it("has a search from the eighth Note for everyone on, over the titles and the words", async () => {
+    startNotes([...family(), ...forAll(4), note("filter", "Filter", { text: "It is under the bus sign" })]);
     show();
     expect(screen.queryByRole("searchbox")).toBeNull();
-    kept.notes = [...kept.notes, note("filter", "Filter", { text: "It is under the bus sign" }), note("wifi", "Wi-Fi", { text: "Upstairs" })];
+    kept.notes = [...kept.notes, note("wifi", "Wi-Fi", { text: "Upstairs" })];
     refresh();
     find("bus");
     expect(rows("For everyone")).toEqual(["Bus to town", "Filter In the text"]);
@@ -141,13 +144,40 @@ describe("the list", () => {
     // The same words when the closed part has a hit and when it has none.
     for (const word of ["fox", "zebra"]) {
       find(word);
-      expect(statuses()).toContain("No Note for everyone has these words. Look under “Not for everyone” too.");
+      expect(statuses()).toContain("No Note for everyone found. Look under “Not for everyone” too.");
     }
     find("fox");
     await press(PRIVATE);
     expect(rows("Theo Marlowe and the Parents")).toEqual(["Books By Theo Marlowe · In the text"]);
     find("zebra");
-    expect(page()).toMatch(/No Note here has these words/);
+    expect(page()).toMatch(/No Note here found\./);
+  });
+
+  it("does not tell by a search field that the closed part has many, and has one inside of it", async () => {
+    const few = [sizes, note("bus", "Bus to town", { text: "Line 250" })];
+    startNotes(few);
+    show();
+    const without = page();
+    cleanup();
+    startNotes([...few, ...Array.from({ length: 8 }, (_, i) => note(`own${i}`, `Gift ${i}`, { shownTo: "owner", text: i === 3 ? "a kite" : "" }))]);
+    show();
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(page()).toBe(without);
+    await press(PRIVATE);
+    find("kite");
+    expect(rows("Only you")).toEqual(["Gift 3 In the text"]);
+    // The rows above the field stay where they are while somebody types.
+    expect(rows("For everyone")).toEqual(["Bus to town", "Sizes By Kim Marlowe"]);
+    await press("Hide: Not for everyone");
+    expect(page()).toBe(without);
+  });
+
+  it("does not say that no Note has a word which it does not look for", () => {
+    startNotes([...forAll(8), note("heater", "Heater", { text: "Model 4711" })]);
+    show();
+    find("4711");
+    expect(statuses()).toContain("No Note for everyone found. Look under “Not for everyone” too.");
+    expect(page()).toMatch(/It does not find a number in a text, or a word far down in a long one\./);
   });
 
   it("stays quick and whole with three hundred", () => {
@@ -364,6 +394,33 @@ describe("the form", () => {
     await save();
     expect(calls("add")).toHaveLength(1);
     expect(heading()).toBe("Garage");
+  });
+
+  // A phone's keyboard has that key, and who sees the Note stands further down.
+  it("goes from the title to the text with Enter, and does not add the Note by it", async () => {
+    show();
+    await press("New Note");
+    type("Title", "A kite for Mia");
+    field("Title").focus();
+    // While somebody puts a letter together, the key belongs to the keyboard.
+    expect(fireEvent.keyDown(field("Title"), { key: "Enter", isComposing: true })).toBe(true);
+    expect(document.activeElement).toBe(field("Title"));
+    // False: the browser is kept from sending the form.
+    expect(fireEvent.keyDown(field("Title"), { key: "Enter" })).toBe(false);
+    expect(document.activeElement).toBe(field("Text"));
+    expect(calls("add")).toEqual([]);
+  });
+
+  it("keeps what is typed for a new Note in sight when the list fails", async () => {
+    show("/notes", theo);
+    await press("New Note");
+    type("Text", "The lighthouse");
+    kept.level = "off";
+    refresh();
+    expect(field("Text").value).toBe("The lighthouse");
+    answer = true;
+    await press("Cancel");
+    expect(alerts()).toEqual(["No Access to Notes"]);
   });
 
   it("counts a long text, cuts nothing off, and says what is too long before it is sent", async () => {

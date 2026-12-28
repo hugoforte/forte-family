@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation, useQueries, type RequestForQueries } from "convex/react";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
@@ -33,11 +33,14 @@ const PRIVATE = "Not for everyone";
 // With fewer than these, one looks through them faster than one types.
 const SEARCH_FROM = 8;
 const BEGINNINGS = ["Sizes", "For the sitter", "How it works at home"];
+const QUERIES: RequestForQueries = { list: { query: api.notes.list, args: {} } };
 
 function Content({ viewer }: { viewer: Doc<"members"> }) {
   const open = useOpenNote();
-  const { search, look, news, say } = useNotePages();
-  const list = useQuery(api.notes.list, {});
+  const { news, say } = useNotePages();
+  // Not useQuery, which throws: what is typed stays in sight when it fails.
+  const live = useQueries(QUERIES).list as NoteList | Error | undefined;
+  const list = live instanceof Error ? undefined : live;
   const { isHere, isShown, view } = useFormOnPage(open, "new");
   const other = useOtherNote("new");
   const navigate = useNavigate();
@@ -56,6 +59,7 @@ function Content({ viewer }: { viewer: Doc<"members"> }) {
   }
 
   if (isHere) return <NoteForm viewer={viewer} add={list?.add ?? "loading"} onDone={done} />;
+  if (live instanceof Error) throw live;
   const mayAdd = list !== undefined && list.add !== "refuse" && other === null;
   return (
     <div ref={view} className="contents">
@@ -72,69 +76,90 @@ function Content({ viewer }: { viewer: Doc<"members"> }) {
         </button>
       )}
       {!list && <p role="status" className="meta">Loading…</p>}
-      {list && list.notes.length >= SEARCH_FROM && (
-        <label className="field">
-          <span>Find a Note</span>
-          <input type="search" autoComplete="off" enterKeyHint="search" placeholder="A word in it" value={search} onChange={(e) => look(e.target.value)} className="input" />
-        </label>
-      )}
-      {list && <Found notes={list.notes} search={list.notes.length >= SEARCH_FROM ? search : ""} viewer={viewer} onBegin={mayAdd ? begin : undefined} />}
+      {list && <Found notes={list.notes} viewer={viewer} onBegin={mayAdd ? begin : undefined} />}
     </div>
   );
 }
+
+function SearchField() {
+  const { search, look } = useNotePages();
+  return (
+    <label className="field">
+      <span>Find a Note</span>
+      <input type="search" autoComplete="off" enterKeyHint="search" placeholder="A word in it" value={search} onChange={(e) => look(e.target.value)} className="input" />
+    </label>
+  );
+}
+// noteFinds in the backend keeps no more than this beside the title.
+const NOT_FOUND = "It does not find a number in a text, or a word far down in a long one.";
 
 type FoundNote = { note: NoteRow; inTitle: boolean };
 const byTitle = (a: FoundNote, b: FoundNote) => a.note.title.localeCompare(b.note.title);
 
-function Found({ notes, search, viewer, onBegin }: { notes: NoteRow[]; search: string; viewer: Doc<"members">; onBegin?: (title: string) => void }) {
+function Found({ notes, viewer, onBegin }: { notes: NoteRow[]; viewer: Doc<"members">; onBegin?: (title: string) => void }) {
+  const { search } = useNotePages();
   // The field goes first, and the rows follow.
   const wanted = useDeferredValue(search);
-  const found = useMemo(() => findNotes([...notes].sort((a, b) => a.title.localeCompare(b.title)), wanted), [notes, wanted]);
-  const isSearch = wanted.trim() !== "";
-  const [forAll, others] = [found.filter(({ note }) => note.shownTo === "everyone"), found.filter(({ note }) => note.shownTo !== "everyone")];
-  const isEmpty = !notes.some(({ shownTo }) => shownTo === "everyone");
+  const [everyones, rest] = useMemo(() => {
+    const sorted = [...notes].sort((a, b) => a.title.localeCompare(b.title));
+    return [sorted.filter(({ shownTo }) => shownTo === "everyone"), sorted.filter(({ shownTo }) => shownTo !== "everyone")];
+  }, [notes]);
+  // Only the Notes for everyone say whether there is a field for both parts: the closed one
+  // would tell by it that it has many. It has a field of its own inside then.
+  const isForBoth = everyones.length >= SEARCH_FROM;
+  const isForRest = !isForBoth && rest.length >= SEARCH_FROM;
+  const [wantedOfAll, wantedOfRest] = [isForBoth ? wanted : "", isForBoth || isForRest ? wanted : ""];
+  const forAll = useMemo(() => findNotes(everyones, wantedOfAll), [everyones, wantedOfAll]);
+  const others = useMemo(() => findNotes(rest, wantedOfRest), [rest, wantedOfRest]);
+  const isSearch = wantedOfAll.trim() !== "";
+  const isEmpty = everyones.length === 0;
   return (
-    <div className="columns">
-      <div className="col">
-        <div className="section">
-          <h2>For everyone</h2>
-          {isEmpty && (
-            <Empty icon="notes">
-              Nothing yet. A Note keeps what somebody will look up again: a size, a filter, how something works at home. What is to be done is a Task, and what a doctor said belongs in Health.
-            </Empty>
-          )}
-          {isEmpty && onBegin && (
-            <div role="group" aria-label="Begin with one of these" className="btn-row by-words">
-              {BEGINNINGS.map((title) => (
-                <button key={title} type="button" onClick={() => onBegin(title)} className="btn btn-secondary">
-                  {title}
-                </button>
-              ))}
-            </div>
-          )}
-          {/* The same words whether or not the closed part has any. */}
-          {isSearch && (
-            <p role="status" className="meta">
-              {forAll.length === 0 ? "No Note for everyone has these words." : `${forAll.length} ${forAll.length === 1 ? "Note" : "Notes"} found.`} Look under “{PRIVATE}” too.
-            </p>
-          )}
-          <Rows name="For everyone" found={forAll} viewer={viewer} isSearch={isSearch} />
+    <>
+      {isForBoth && <SearchField />}
+      <div className="columns">
+        <div className="col">
+          <div className="section">
+            <h2>For everyone</h2>
+            {isEmpty && (
+              <Empty icon="notes">
+                Nothing yet. A Note keeps what somebody will look up again: a size, a filter, how something works at home. What is to be done is a Task, and what a doctor said belongs in Health.
+              </Empty>
+            )}
+            {isEmpty && onBegin && (
+              <div role="group" aria-label="Begin with one of these" className="btn-row by-words">
+                {BEGINNINGS.map((title) => (
+                  <button key={title} type="button" onClick={() => onBegin(title)} className="btn btn-secondary">
+                    {title}
+                  </button>
+                ))}
+              </div>
+            )}
+            {/* The same words whether or not the closed part has any. */}
+            {isSearch && (
+              <p role="status" className="meta">
+                {forAll.length === 0 ? "No Note for everyone found." : `${forAll.length} ${forAll.length === 1 ? "Note" : "Notes"} found.`} Look under “{PRIVATE}” too.
+              </p>
+            )}
+            {isSearch && forAll.length === 0 && <p className="meta">{NOT_FOUND}</p>}
+            <Rows name="For everyone" found={forAll} viewer={viewer} isSearch={isSearch} />
+          </div>
+        </div>
+        <div className="col">
+          <Private found={others} viewer={viewer} isSearch={wantedOfRest.trim() !== ""} hasField={isForRest} />
         </div>
       </div>
-      <div className="col">
-        <Private found={others} viewer={viewer} isSearch={isSearch} />
-      </div>
-    </div>
+    </>
   );
 }
 
-function Private({ found, viewer, isSearch }: { found: FoundNote[]; viewer: Doc<"members">; isSearch: boolean }) {
+function Private({ found, viewer, isSearch, hasField }: { found: FoundNote[]; viewer: Doc<"members">; isSearch: boolean; hasField: boolean }) {
   const [isOpen, setIsOpen] = useState(false);
   // The Parents, only this Member, and then each Child.
   const names = [...new Set(found.map(({ note }) => seenNow(note, viewer)))].sort((a, b) => rankOf(a) - rankOf(b) || a.localeCompare(b));
   return (
     <Fold name={PRIVATE} isOpen={isOpen} onToggle={setIsOpen}>
-      {names.length === 0 && <p className="meta">{isSearch ? "No Note here has these words." : "None yet. Whoever writes a Note chooses who sees it."}</p>}
+      {hasField && <SearchField />}
+      {names.length === 0 && <p className="meta">{isSearch ? `No Note here found. ${NOT_FOUND}` : "None yet. Whoever writes a Note chooses who sees it."}</p>}
       {names.map((name) => (
         <div key={name} className="section">
           <h3 className="cook-head">{name}</h3>

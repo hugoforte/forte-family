@@ -18,9 +18,10 @@ At the same time a Note can hold words that hurt when the wrong person reads the
 
 ## Consequences
 
-- **The page does not say what it hides.** The part "Not for everyone" is there for every Member with the same words, closed at each visit, and the search says "Look under “Not for everyone” too" whether or not it found something there. The Parent's phone lies on the table as well.
+- **The page does not say what it hides.** The part "Not for everyone" is there for every Member with the same words, closed at each visit, and the search says "Look under “Not for everyone” too" whether or not it found something there. Whether there is a field to search in depends on the Notes for everyone alone: many in the closed part have a field of their own inside of it. The Parent's phone lies on the table as well.
 - **No title leaves the page.** Not in the address, the title of the tab, the Activity, a Proposal's summary, a notice or a log. A Parent opens a Proposal to read what it would write, and whoever asked can read it too. The words of a decided Proposal are deleted.
 - **The Activity has a line only when a Parent deletes the Note of somebody else, or brings it back.** It says whose, and not which.
+- **A new Note starts at everyone, and only a press on the button adds it.** The names of who can read it stand right above that button, so Enter in the title goes to the text and does not send the form.
 - **Only its Owner chooses who sees a Note**, and a Parent for one of a Child. Before more or fewer people see it, the form asks with their names. The server refuses a change to a Note that somebody else changed since, so the answer is about the text that whoever gave it has read.
 - **Deleting has no question, because it has an Undo for ten minutes.** The Note keeps its row for that time, and only whoever deleted it hears of it. So the Undo is there after a reload, on another phone, and when the answer got lost. After that the text is gone, except from the Backups of the last 30 nights, and the page says that before and after.
 - **A Note is plain text.** A line that ends with a colon is a heading. A link is not pressed: nothing here is worth a second way to the open web ([ADR-0017](0017-a-page-of-the-open-web-has-one-way-in.md)).

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
@@ -69,6 +69,15 @@ export function NoteForm({ viewer, live, add: mayAdd, onDone }: Props) {
     heading.current?.focus();
   }, []);
 
+  // Enter in the title goes on to the text. It would send the form, before whoever writes
+  // came to who sees the Note.
+  const text = useRef<HTMLTextAreaElement>(null);
+  function onEnter(e: KeyboardEvent) {
+    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+    e.preventDefault();
+    text.current?.focus();
+  }
+
   const type = (what: Partial<TypedNote>) => change({ typed: { ...typed, ...what } });
   const isSecret = useMemo(() => looksLikeSecret(typed.title, typed.text), [typed.title, typed.text]);
 
@@ -132,7 +141,7 @@ export function NoteForm({ viewer, live, add: mayAdd, onDone }: Props) {
         {isChild && <p className="form-msg">Your Parents can read every Note that you write, whatever you choose below.</p>}
         <label className="field">
           <span>Title</span>
-          <input required autoComplete="off" value={typed.title} onChange={(e) => type({ title: e.target.value })} readOnly={saving} className="input" />
+          <input required autoComplete="off" enterKeyHint="next" value={typed.title} onChange={(e) => type({ title: e.target.value })} onKeyDown={onEnter} readOnly={saving} className="input" />
         </label>
         <p id={advice} className="meta">
           Not for passwords or door codes. Whoever sees this Note can read them, and they stay in the Backups for up to 30 nights. Write where to find them instead.
@@ -140,6 +149,7 @@ export function NoteForm({ viewer, live, add: mayAdd, onDone }: Props) {
         <label className="field">
           <span>Text</span>
           <textarea
+            ref={text}
             dir="auto"
             autoComplete="off"
             rows={rowsFor(typed.text)}
