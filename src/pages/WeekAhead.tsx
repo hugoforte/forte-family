@@ -67,7 +67,7 @@ export function WeekAhead({ week: { parts, state } }: { week: Week }) {
     const found = parts[part];
     if (!found) return null;
     return (
-      <div key={part} data-part={part} className="section">
+      <div key={part} data-part={part} className="section mt-3">
         <h3 className="row-title">{PART_NAMES[part]}</h3>
         {isError(found) ? <p className="meta">This could not be shown just now. You find it in its own place in the app.</p> : <Content found={found as NonNullable<Answers[P]>} />}
       </div>
