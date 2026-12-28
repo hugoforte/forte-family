@@ -3,7 +3,8 @@
 // only wakes them up. Each Reminder of a Dose has a job of its own; this sets one
 // again that has lost it (lib/doseReminders.ts). Tasks have none: the clock's own
 // quarters of an hour, which are quarters in every time zone, are when a morning
-// begins (lib/taskReminders.ts).
+// begins (lib/taskReminders.ts). The same look sees whether the Family Meeting is near
+// (lib/meetingReminders.ts).
 //
 // Not where made-up data is allowed: the calls would be some 330 a day for each
 // preview, of the same monthly quota that the Family's app lives on. The made-up
