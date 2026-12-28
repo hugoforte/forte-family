@@ -318,9 +318,14 @@ describe("while others go on", () => {
     await press("Add the Task");
     await press("We talked about it");
     expect(alerts()).toEqual(["Something you wrote is still on its way. Wait a moment."]);
+    await press("Saving…", form());
+    fireEvent.submit(form());
     await press("The trip in June");
+    expect(alerts()).toEqual(["Something you wrote is still on its way. Wait a moment."]);
+    expect(screen.getByRole("alert").closest(".col")).toContainElement(screen.getByRole("list", { name: "The agenda" }));
     expect(hasForm()).toBe(true);
     await answer();
+    expect(calls("makeTask")).toHaveLength(1);
     expect(calls("goOn")).toEqual([]);
     expect(agenda.actions).toHaveLength(1);
   });
@@ -455,6 +460,11 @@ describe("the way back", () => {
     expect(has("Take it back")).toBe(false);
     cleanup();
     set({ actions: [] });
+    await make(mia);
+    await press("Make a Task", row("Theo starts"));
+    expect(text()).not.toMatch(/It is a Task|Take it back/);
+    cleanup();
+    set({ actions: [] });
     const router = await make(mia);
     set({ meetings: [meeting({ current: "c", step: 3 })] });
     set({ meetings: [meeting({ current: "b", step: 4 })] });
@@ -583,6 +593,7 @@ describe("what the next Meeting begins with", () => {
     expect(list("Done")).toEqual(["Ask Grandma"]);
     expect(list("Still open")).toEqual(["Buy cat foodIt was for Fri, Jan 8", "Look at the tripFor today", "Think about it"]);
     expect(list("A Chore now")).toEqual(["Take out the bins"]);
+    expect(text()).toMatch(/Ask Grandma.*Still open.*Think about it.*Take out the bins/s);
     expect(text()).toContain("From the Meeting on Sunday, January 3.");
   };
   // Nobody is shown up at the table: no name, no count, and no word that blames.

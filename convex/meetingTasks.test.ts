@@ -422,7 +422,7 @@ describe("a Task of what the Family keeps no words of", () => {
     const h = await held();
     const id = await made(h);
     const second = await made(h, "robin", { line: "line-key-2" });
-    for (const named of [undefined, [], [id], [id, second, "never"]]) expect([named, await refusal(keepNone(h, named))]).toEqual([named, CAME_SINCE]);
+    for (const named of [undefined, [], [id], [id, "never"], [id, second, "never"]]) expect([named, await refusal(keepNone(h, named))]).toEqual([named, CAME_SINCE]);
     expect(await titles(h)).toHaveLength(2);
     expect(await h.as.pat.query(api.familyMeeting.lines, { meeting: h.meeting, place: "a-item" })).toHaveLength(2);
     expect(await refusal(keepNone(h, "all" as never))).toMatch(/list/);
