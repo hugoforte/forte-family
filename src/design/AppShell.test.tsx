@@ -315,9 +315,9 @@ describe("the count on Proposals", () => {
 
   // A Parent's phone may lie on the table then, and what waits can be something that a
   // Child wrote for the Parents.
-  it("is not there, nor asked for, on the page of the Family Meeting", () => {
+  it.each(["/meetings/now", "/meetings/now/", "/Meetings/Now"])("is not there, nor asked for, on the page of the Family Meeting at %s", (path) => {
     state.pending = waiting(3);
-    showAt("/meetings/now", dana);
+    showAt(path, dana);
     expect(proposals()).toHaveAccessibleName("Proposals");
     expect(state.asked).not.toContain("proposals:pending");
   });

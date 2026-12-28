@@ -379,14 +379,22 @@ describe("the Meeting on the table", () => {
   // the table, so not even a Parent's question may look where hidden ones are.
   it("is read without a look at what is hidden, for a Parent too", async () => {
     const f = await family();
-    const asks: [string, (ctx: QueryCtx, caller: Caller) => Promise<unknown>][] = [
-      ["now", readNow],
-      ["lines", (ctx, caller) => readLines(ctx, caller, { meeting: f.on, place: "c-sam-hidden" })],
-      ["record", (ctx, caller) => readRecord(ctx, caller, { meeting: f.on })],
-      ["last", readLast],
-      ["past", readPast],
+    const forEveryone = ["shownTo", "everyone", "status", "open"];
+    const hidden = { meeting: f.on, place: "c-sam-hidden", item: "c-sam-hidden", key: "line-hidden", kind: "minute", text: "x" };
+    // A change does not look there either: a phone may still have the key of one that its
+    // author gave to the Parents since.
+    const refused = async (change: Promise<unknown>) => expect(await refusal(change)).toBe(NO_SUCH_AGENDA_ITEM);
+    const asks: [string, (ctx: MutationCtx, caller: Caller) => Promise<unknown>, unknown[]][] = [
+      ["now", readNow, [forEveryone]],
+      ["lines", (ctx, caller) => readLines(ctx, caller, hidden), []],
+      ["record", (ctx, caller) => readRecord(ctx, caller, hidden), []],
+      ["last", readLast, []],
+      ["past", readPast, []],
+      ["addLine", (ctx, caller) => refused(addLine(ctx, caller, hidden)), [forEveryone]],
+      ["keepNoWords", (ctx, caller) => refused(keepNoWords(ctx, caller, hidden)), [forEveryone]],
+      ["bringBack", (ctx, caller) => refused(bringBack(ctx, caller, hidden)), []],
     ];
-    for (const [name, read] of asks) {
+    for (const [name, ask, expected] of asks) {
       const looked = await f.t.run(async (ctx) => {
         const seen: unknown[] = [];
         const db = new Proxy(ctx.db, {
@@ -408,10 +416,10 @@ describe("the Meeting on the table", () => {
             };
           },
         });
-        await read({ ...ctx, db } as unknown as QueryCtx, { kind: "member", member: (await ctx.db.get("members", f.ids.pat))! });
+        await ask({ ...ctx, db } as unknown as MutationCtx, { kind: "member", member: (await ctx.db.get("members", f.ids.pat))! });
         return seen;
       });
-      expect([name, looked]).toEqual([name, name === "now" ? [["shownTo", "everyone", "status", "open"]] : []]);
+      expect([name, looked]).toEqual([name, expected]);
     }
   });
 

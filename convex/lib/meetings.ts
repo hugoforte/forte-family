@@ -442,10 +442,11 @@ export async function leaveOut(ctx: MutationCtx, caller: Caller, raw: unknown): 
 // --- For the Meeting (familyMeeting.ts). ------------------------------------------------
 
 // One that is for everyone and waits goes from the agenda into the Meeting. Whatever else
-// has this key, it is not there.
+// has this key is not looked at: a phone may still have that of one that its author gave to
+// the Parents since.
 export async function takeFromAgenda(ctx: MutationCtx, key: string): Promise<Row> {
-  const row = await rowOf(ctx, key);
-  if (!row || !isForEveryone(row) || row.status !== "open") throw new ConvexError(NO_SUCH_AGENDA_ITEM);
+  const row = (await openForEveryone(ctx)).find((one) => one.key === key);
+  if (!row) throw new ConvexError(NO_SUCH_AGENDA_ITEM);
   await ctx.db.delete("agendaItems", row._id);
   return row;
 }

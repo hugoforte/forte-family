@@ -45,7 +45,7 @@ export function MainNav({ viewer }: { viewer: Doc<"members"> }) {
               <span className="tab-label">{tab.label}</span>
               {/* During a Family Meeting a Parent's phone may lie on the table, and the
                   number could be of something that a Child wrote for the Parents. */}
-              {tab.to === "/proposals" && viewer.role === "parent" && pathname !== MEETING_NOW_PATH && (
+              {tab.to === "/proposals" && viewer.role === "parent" && !matchPath(MEETING_NOW_PATH, pathname) && (
                 <ShowNothingOnError what="count of waiting Proposals">
                   <WaitingCount />
                 </ShowNothingOnError>
