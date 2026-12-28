@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "./_generated/api";
+import { TRAINING_TOOLS } from "./mcpTraining";
 import { familyWithParentAndChild, newTest } from "./test.setup";
 import { PAGE } from "./workouts";
 
@@ -109,6 +110,15 @@ describe("the Training tools", () => {
       expect(await log(t, CHILD, { ...none, title: "yoga " })).toEqual(THERE);
       expect(await log(t, CHILD, { exercises: [{ exerciseId: SQUAT, sets: [] }], title: "Yoga" })).toEqual({ status: "done" });
       expect((await titles(t)).sort()).toEqual(["Stretching", "Yoga", "Yoga"]);
+      expect(TRAINING_TOOLS.find(({ name }) => name === "log_workout")!.description).toMatch(/without any Set also the same title/);
+    });
+
+    it("is told after many others with the same start", async () => {
+      const { t, asChild, childId } = await setup();
+      for (let i = 0; i < 25; i++) await asChild.mutation(api.workouts.add, { ...atStart, memberId: childId, title: `W${i}`, exercises: [] });
+      expect(await log(t, CHILD)).toEqual({ status: "done" });
+      expect(await log(t, CHILD)).toEqual(THERE);
+      expect((await titles(t)).filter((title) => title === "Leg day")).toHaveLength(1);
     });
 
     it("waits for a Parent once, and may be asked for again after a no", async () => {

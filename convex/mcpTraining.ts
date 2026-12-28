@@ -177,7 +177,8 @@ function workoutArgs(a: Record<string, unknown>, at: number) {
   return { at, durationMin: a.durationMin, title: a.title, notes: a.notes, exercises: a.exercises, timeZone: a.timeZone, program: a.program };
 }
 
-// Of one Member with one start: far more than anybody logs.
+// Of one Member with one start: far more than anybody logs. The newest, because a call that
+// comes again comes soon after the first.
 const MAX_IN_A_MINUTE = 20;
 
 // What an Agent asks to log and was logged or asked for already: a call may come twice,
@@ -188,6 +189,7 @@ async function loggedAlready(ctx: MutationCtx, agent: Caller, raw: Record<string
   const there = await ctx.db
     .query("workouts")
     .withIndex("by_member_at", (q) => q.eq("memberId", memberId).eq("at", fields.at))
+    .order("desc")
     .take(MAX_IN_A_MINUTE);
   if (there.some((workout) => isSameBout(workout, fields))) return "logged";
   const { parse } = WORKOUT_KINDS["workout.add"];
@@ -339,7 +341,7 @@ export const TRAINING_TOOLS: readonly AgentTool[] = [
   },
   {
     name: "log_workout",
-    description: "Log a Workout for the Member you are the Agent of, or for another Member. Logging someone else's waits as a Proposal for a Child's Agent and at Suggest. One with the same start and the same Sets as a Workout of that Member is not logged again, so it does no harm to call this twice.",
+    description: "Log a Workout for the Member you are the Agent of, or for another Member. Logging someone else's waits as a Proposal for a Child's Agent and at Suggest. One with the same start and the same Exercises and Sets as a Workout of that Member, without any Set also the same title, is not logged again, so it does no harm to call this twice.",
     inputSchema: {
       type: "object",
       properties: { member: str("Whose Workout, from list_members. Leave it out for your own Member's."), ...workoutProperties },
