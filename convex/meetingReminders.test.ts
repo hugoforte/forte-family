@@ -475,6 +475,17 @@ describe("who gets it", () => {
     expect(got()).toHaveLength(1);
   });
 
+  it("is told late when they get Access to Meetings late", async () => {
+    const f = await family();
+    await turn(f, "sam", true);
+    await setAccess(f, "sam", "off");
+    await clockTo(f, at(16, 20));
+    expect(got()).toEqual([]);
+    await setAccess(f, "sam", "act");
+    await clockTo(f, at(23));
+    expect(got()).toEqual([`Sun 16:30 on 2: ${AT_FIVE}`]);
+  });
+
   it("is nobody who left, and nothing of them stays", async () => {
     const f = await family();
     await turn(f, "robin", true);
@@ -601,7 +612,7 @@ describe("after a restore", () => {
 });
 
 describe("what it costs", () => {
-  it("is no call at all but in the hour before a Meeting, and four for one Member", async () => {
+  it("is no job at all but in the hour before a Meeting, and then one for each look and each Member", async () => {
     const f = await reminded();
     await clockTo(f, at(15, 59));
     expect(await names(f)).toEqual([]);
@@ -610,7 +621,7 @@ describe("what it costs", () => {
     expect((await names(f)).sort()).toEqual([...Array(4).fill("meetingReminders:tell"), "pushNode:send"]);
   });
 
-  it("is two rows read by a look without a Meeting near", async () => {
+  it("is one row more to read for a look, that of the day", async () => {
     const readsOf = async (time: number, isSet: boolean) => {
       vi.setSystemTime(at(12));
       const f = isSet ? await reminded() : await family(null);
