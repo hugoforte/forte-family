@@ -24,11 +24,16 @@ const rowsOf = async (ctx: QueryCtx, meetingId: Id<"meetings">): Promise<Row[]> 
     .collect();
 const byAge = (a: Row, b: Row) => a._creationTime - b._creationTime;
 
+// A Task as all who see this Meeting see it. It is asked once for all Tasks of a Meeting:
+// the look back reads so many that one more question for each would be too much.
+type Look = typeof taskForEveryone;
+const lookOf = async (ctx: QueryCtx, meetingId: Id<"meetings">): Promise<Look> => ((await isOfParents(ctx, meetingId)) ? taskForParents : taskForEveryone);
+
 // What came of a line: the Task, or nothing yet while a Parent is asked. Undefined when
 // that is no more, or not for all who see the Meeting.
-async function cameOf(ctx: QueryCtx, { meetingId, line, place, taskId, proposalId }: Row): Promise<Came | undefined> {
+async function cameOf(ctx: QueryCtx, look: Look, { line, place, taskId, proposalId }: Row): Promise<Came | undefined> {
   if (taskId) {
-    const task = (await isOfParents(ctx, meetingId)) ? await taskForParents(ctx, taskId) : await taskForEveryone(ctx, taskId);
+    const task = await look(ctx, taskId);
     return task ? { line, place, task } : undefined;
   }
   const isAsked = proposalId !== undefined && (await ctx.db.get("proposals", proposalId))?.status === "pending";
@@ -37,7 +42,10 @@ async function cameOf(ctx: QueryCtx, { meetingId, line, place, taskId, proposalI
 
 // Of one Meeting, in the order in which the Family made them.
 export async function tasksOfMeeting(ctx: QueryCtx, meetingId: Id<"meetings">): Promise<Came[]> {
-  const came = await Promise.all((await rowsOf(ctx, meetingId)).sort(byAge).map(async (row) => await cameOf(ctx, row)));
+  const rows = await rowsOf(ctx, meetingId);
+  if (rows.length === 0) return [];
+  const look = await lookOf(ctx, meetingId);
+  const came = await Promise.all(rows.sort(byAge).map(async (row) => await cameOf(ctx, look, row)));
   return came.filter((one) => one !== undefined);
 }
 
@@ -46,7 +54,9 @@ export async function hasTaskOf(ctx: QueryCtx, meetingId: Id<"meetings">, line: 
     .query("meetingTasks")
     .withIndex("by_meeting_line", (q) => q.eq("meetingId", meetingId).eq("line", line))
     .collect();
-  for (const row of rows) if (await cameOf(ctx, row)) return true;
+  if (rows.length === 0) return false;
+  const look = await lookOf(ctx, meetingId);
+  for (const row of rows) if (await cameOf(ctx, look, row)) return true;
   return false;
 }
 
@@ -59,8 +69,9 @@ export const MAX_GONE = 10;
 export async function makeRoomForTask(ctx: MutationCtx, meetingId: Id<"meetings">): Promise<Pick<Row, "proposalId" | "said" | "asks">[]> {
   const rows = (await rowsOf(ctx, meetingId)).sort(byAge);
   if (rows.length < MAX_ACTION_ITEMS) return [];
+  const look = await lookOf(ctx, meetingId);
   const gone: Row[] = [];
-  for (const row of rows) if (!(await cameOf(ctx, row))) gone.push(row);
+  for (const row of rows) if (!(await cameOf(ctx, look, row))) gone.push(row);
   if (rows.length - gone.length >= MAX_ACTION_ITEMS) throw new ConvexError(`At most ${MAX_ACTION_ITEMS} Tasks come of one Meeting. Add this one under Tasks`);
   const oldest = gone.slice(0, -MAX_GONE);
   for (const { _id } of oldest) await ctx.db.delete("meetingTasks", _id);
@@ -130,9 +141,11 @@ export async function forgetTask(ctx: MutationCtx, taskId: Id<"tasks">): Promise
 export type CameAt = Pick<Row, "_id" | "line" | "taskId" | "proposalId" | "said" | "asks"> & { isThere: boolean; isAsked: boolean };
 export async function tasksAt(ctx: QueryCtx, meetingId: Id<"meetings">, place: string, staying: ReadonlySet<string>): Promise<CameAt[]> {
   const rows = (await rowsOf(ctx, meetingId)).filter((row) => row.place === place && !staying.has(row.line));
+  if (rows.length === 0) return [];
+  const look = await lookOf(ctx, meetingId);
   return await Promise.all(
     rows.map(async (row) => {
-      const came = await cameOf(ctx, row);
+      const came = await cameOf(ctx, look, row);
       return { ...row, taskId: came?.task?._id, isThere: came !== undefined, isAsked: came?.task === null };
     }),
   );

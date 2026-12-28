@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "./_generated/api";
 import type { Doc, TableNames } from "./_generated/dataModel";
-import type { QueryCtx } from "./_generated/server";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
 import * as familyFunctions from "./familyMeeting";
 import type { Caller } from "./lib/access";
 import { ACCESS_LEVELS } from "./lib/accessRules";
@@ -433,6 +433,46 @@ describe("the Parents themselves", () => {
     expect(items).toHaveLength(1);
     expect(JSON.stringify(items)).not.toMatch(/Sam/);
     expect(lines.map(({ text }) => text)).toEqual(["line-key-1-word"]);
+  });
+});
+
+// Convex stops a change after 4,096 questions to the database, and then no Meeting would start.
+describe("a Meeting that starts with all that it can have", () => {
+  it.each(["family", "parents"] as const)("asks the database less often than Convex allows: %s", async (kind) => {
+    const f = await everybody();
+    const shownTo = kind === "parents" ? "parents" : "everyone";
+    const projectId = await putProject(f, "all", { ownerId: f.ids.alex, shownTo });
+    await f.t.run(async (ctx) => {
+      const writers = [f.ids.sam];
+      while (writers.length < 45) writers.push(await ctx.db.insert("members", { name: `Kim ${writers.length}`, email: `kim${writers.length}@example.org`, role: "child" }));
+      for (const [i, addedBy] of writers.flatMap((id) => Array.from({ length: 30 }, () => id)).entries()) await ctx.db.insert("agendaItems", { key: `item-${i}`, text: "x", shownTo, status: "open", version: 1, addedBy });
+      for (let held = 1; held <= 5; held++) {
+        const startedAt = NOW - held * 60 * MINUTE;
+        const meetingId = await ctx.db.insert("meetings", { kind, startedAt, lastChangeAt: startedAt, endedAt: startedAt + MINUTE, current: END, step: 1 });
+        for (let i = 0; i < 50; i++) {
+          const taskId = await ctx.db.insert("tasks", { title: "x", ownerId: f.ids.pat, assigneeId: f.ids.alex, projectId, status: "open", hasNotes: false, subtasksTotal: 0, subtasksDone: 0, version: 1, sortAt: 0 });
+          await ctx.db.insert("meetingTasks", { meetingId, line: `line-${i}`, place: IMPROVE, taskId });
+        }
+      }
+    });
+    const asked = await f.t.run(async (ctx) => {
+      let count = 0;
+      const db = new Proxy(ctx.db, {
+        get: (target, name) => {
+          const its = Reflect.get(target, name) as unknown;
+          if (typeof its !== "function") return its;
+          return (...args: unknown[]) => {
+            if (name === "get" || name === "query") count++;
+            return its.apply(target, args) as unknown;
+          };
+        },
+      });
+      await startMeeting({ ...ctx, db } as unknown as MutationCtx, { kind: "member", member: (await ctx.db.get("members", f.ids.pat))! }, kind);
+      return count;
+    });
+    expect((await rowsOf(f, "meetings")).at(-1)).toMatchObject({ kind, current: "=back" });
+    expect(asked).toBeGreaterThan(1000);
+    expect(asked).toBeLessThan(1800);
   });
 });
 

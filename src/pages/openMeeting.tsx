@@ -173,7 +173,6 @@ export function useUnsavedMeeting(kind: RoomKind): { unsaved: { form: Unsaved; p
     unsaved: [
       ...(meeting?.hasLines ? [{ form: meeting, place: room.now }] : []),
       ...(line?.unsaved ? [{ form: line, place: placeOfForm(line.form?.opened) }] : []),
-      // One that is on its way holds something, also when nothing was typed in it.
       ...(action?.unsaved ? [{ form: action, place: placeOfForm(action.form?.opened) }] : []),
     ],
     isChanging: meeting !== null && meeting.running !== null,

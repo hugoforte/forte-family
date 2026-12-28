@@ -470,17 +470,23 @@ export async function putOnAgenda(ctx: MutationCtx, { key, text, addedBy, versio
 // agenda says it to a Parent. Nothing says who wrote one that was taken out of the Family
 // Meeting.
 export type OfParents = { key: string; text: string; from?: string };
-const ofParentsFrom = async (ctx: QueryCtx, { key, text, status, addedBy }: Row): Promise<OfParents> => {
-  const author = status === "open" && addedBy ? await ctx.db.get("members", addedBy) : null;
-  return { key, text, ...(author?.role === "child" && { from: author.name }) };
-};
-export const openForParents = async (ctx: QueryCtx): Promise<OfParents[]> => await Promise.all((await allOfParents(ctx)).map(async (row) => await ofParentsFrom(ctx, row)));
+async function ofParentsFrom(ctx: QueryCtx, rows: readonly Row[]): Promise<OfParents[]> {
+  const authorOf = ({ status, addedBy }: Row) => (status === "open" ? addedBy : undefined);
+  // Each Member once, however much they wrote: a Meeting that starts looks back at many
+  // Tasks as well, and one change may ask the database only so often.
+  const authors = await Promise.all([...new Set(rows.flatMap((row) => authorOf(row) ?? []))].map(async (id) => await ctx.db.get("members", id)));
+  return rows.map((row) => {
+    const author = authors.find((one) => one !== null && one._id === authorOf(row));
+    return { key: row.key, text: row.text, ...(author?.role === "child" && { from: author.name }) };
+  });
+}
+export const openForParents = async (ctx: QueryCtx): Promise<OfParents[]> => await ofParentsFrom(ctx, await allOfParents(ctx));
 
 // How one that stayed on the agenda stands there now. Whoever wrote it may have changed it,
 // given it to everyone or taken it off since.
 export async function wordsForParents(ctx: QueryCtx, key: string): Promise<OfParents | null> {
   const row = await rowOf(ctx, key);
-  return row && (await ofParentsFrom(ctx, row));
+  return row && (await ofParentsFrom(ctx, [row]))[0]!;
 }
 
 // One that a Parent wrote for the Parents goes into their Meeting. One of a Child stays
