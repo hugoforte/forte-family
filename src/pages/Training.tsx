@@ -19,6 +19,7 @@ import {
 } from "../../convex/lib/trainingRules";
 import { LoadedCurrent, PageMessage, SaveProblem, useEditing, useNotifyWhileShown, type Editing, type Message, type Notify } from "../design/changedSince";
 import { Empty } from "../design/Empty";
+import { NamesLost, UnnamedOption, useMembers } from "../design/familyNames";
 import { ShowErrorMessage } from "../design/notices";
 import { TrainingNav } from "../design/trainingUi";
 import { userMessage } from "../lib/errors";
@@ -32,7 +33,7 @@ type StoredSet = Workout["exercises"][number]["sets"][number];
 // A new Workout started from a Program's next workout.
 export type Prefill = Pick<Workout, "memberId" | "title" | "exercises"> & { program: NonNullable<Workout["program"]> };
 type Exercise = FunctionReturnType<typeof api.exercises.catalog>["exercises"][number];
-type Member = FunctionReturnType<typeof api.members.list>[number];
+type Names = ReturnType<typeof useMembers>;
 type Outcome = { status: "applied" } | { status: "proposed" } | { status: "unchanged" };
 
 const PROPOSED = "Sent to a Parent as a Proposal.";
@@ -55,7 +56,7 @@ export function Training({ viewer }: { viewer: Doc<"members"> }) {
 }
 
 function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
-  const members = useQuery(api.members.list, {});
+  const { members, isLost } = useMembers();
   const catalog = useQuery(api.exercises.catalog, {});
   const setUnit = useMutation(api.workouts.setWeightUnit);
   const [whose, setWhose] = useState<string>(viewer._id);
@@ -73,7 +74,7 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
     if (carried) void navigate(".", { replace: true, state: null });
   }, [carried, navigate]);
 
-  if (!members || !catalog) return null;
+  if (!catalog) return null;
   const memberId = whose === "" ? undefined : (whose as Id<"members">);
 
   return (
@@ -86,7 +87,7 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
               <h2>Log a Workout</h2>
               <WorkoutForm
                 viewer={viewer}
-                members={members}
+                names={{ members, isLost }}
                 catalog={catalog.exercises}
                 unit={unit}
                 prefill={logging.prefill}
@@ -131,11 +132,7 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
               <span>Whose Workouts</span>
               <select value={whose} onChange={(e) => setWhose(e.target.value)} className="select">
                 <option value="">Everyone's</option>
-                {members.map((m) => (
-                  <option key={m._id} value={m._id}>
-                    {m._id === viewer._id ? "Mine" : m.name}
-                  </option>
-                ))}
+                <MemberOptions viewer={viewer} chosen={whose} members={members} isLost={isLost} />
               </select>
             </label>
             <label className="field narrow w-28">
@@ -154,12 +151,32 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
             </label>
           </div>
 
+          {isLost && !logging && <NamesLost />}
+
           <div className="section gap-3">
             <h2>History</h2>
-            <History key={whose} memberId={memberId} viewer={viewer} members={members} catalog={catalog.exercises} unit={unit} notify={setMessage} />
+            <History key={whose} memberId={memberId} viewer={viewer} catalog={catalog.exercises} unit={unit} notify={setMessage} />
           </div>
         </div>
       </div>
+    </>
+  );
+}
+
+// Whose it is, in a list to choose from: one's own is there always, and so is whoever is
+// chosen, with a name or without.
+function MemberOptions({ viewer, chosen, members, isLost }: { viewer: Doc<"members">; chosen: string } & Names) {
+  const others = members?.filter(({ _id }) => _id !== viewer._id) ?? [];
+  const isNamed = chosen === "" || chosen === viewer._id || others.some(({ _id }) => _id === chosen);
+  return (
+    <>
+      <option value={viewer._id}>Mine</option>
+      {others.map((m) => (
+        <option key={m._id} value={m._id}>
+          {m.name}
+        </option>
+      ))}
+      {!isNamed && <UnnamedOption id={chosen} isLost={isLost} isGone={members !== undefined} />}
     </>
   );
 }
@@ -168,14 +185,12 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
 function History({
   memberId,
   viewer,
-  members,
   catalog,
   unit,
   notify,
 }: {
   memberId: Id<"members"> | undefined;
   viewer: Doc<"members">;
-  members: Member[];
   catalog: Exercise[];
   unit: WeightUnit;
   notify: Notify;
@@ -189,7 +204,7 @@ function History({
       <ul aria-label="Workouts" className="cards">
         {results.map((w) => (
           <li key={w._id} className="card">
-            <WorkoutItem w={w} viewer={viewer} members={members} catalog={catalog} unit={unit} notify={notifyWhileShown} />
+            <WorkoutItem w={w} viewer={viewer} catalog={catalog} unit={unit} notify={notifyWhileShown} />
           </li>
         ))}
       </ul>
@@ -226,14 +241,12 @@ function WorkoutText({ w, unit }: { w: Workout; unit: WeightUnit }) {
 function WorkoutItem({
   w,
   viewer,
-  members,
   catalog,
   unit,
   notify,
 }: {
   w: Workout;
   viewer: Doc<"members">;
-  members: Member[];
   catalog: Exercise[];
   unit: WeightUnit;
   notify: Notify;
@@ -248,7 +261,6 @@ function WorkoutItem({
       <WorkoutForm
         key={editing.loads}
         viewer={viewer}
-        members={members}
         catalog={catalog}
         unit={unit}
         editing={editing}
@@ -358,9 +370,10 @@ function fromDraft(e: ExerciseDraft, type: ExerciseType, unit: WeightUnit) {
   };
 }
 
+// `names` for a new one, which can be somebody else's; one that is there stays whose it is.
 function WorkoutForm({
   viewer,
-  members,
+  names,
   catalog,
   unit: unitNow,
   editing,
@@ -369,7 +382,7 @@ function WorkoutForm({
   onCancel,
 }: {
   viewer: Doc<"members">;
-  members: Member[];
+  names?: Names;
   catalog: Exercise[];
   unit: WeightUnit;
   editing?: Editing<Workout>;
@@ -451,18 +464,16 @@ function WorkoutForm({
           <option key={e.id} value={e.name} />
         ))}
       </datalist>
-      {!initial && members.length > 1 && (
+      {/* Not for one who is alone in the Family, unless it is not their own. */}
+      {names && (names.members?.length !== 1 || memberId !== viewer._id) && (
         <label className="field">
           <span>Whose</span>
           <select value={memberId} onChange={(e) => setMemberId(e.target.value)} disabled={pending} className="select">
-            {members.map((m) => (
-              <option key={m._id} value={m._id}>
-                {m._id === viewer._id ? "Mine" : m.name}
-              </option>
-            ))}
+            <MemberOptions viewer={viewer} chosen={memberId} {...names} />
           </select>
         </label>
       )}
+      {names?.isLost && <NamesLost />}
       <label className="field">
         <span>Workout</span>
         <input required maxLength={100} value={title} onChange={(e) => setTitle(e.target.value)} readOnly={pending} placeholder="Leg day" className="input" />

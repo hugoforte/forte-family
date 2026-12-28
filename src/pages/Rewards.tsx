@@ -16,7 +16,7 @@ type List = FunctionReturnType<typeof api.rewards.list>;
 type Reward = List["rewards"][number];
 type Purchase = List["waiting"][number];
 type Outcome = { status: "applied" } | { status: "proposed" };
-type Kid = { _id: Id<"members">; name: string };
+type Kid = { memberId: Id<"members">; name: string };
 
 // A Child spends Points on Rewards; a Parent gives what was bought, or
 // refunds it. A Reward with money is an Allowance.
@@ -41,7 +41,6 @@ function rewardText(r: { title: string; points: number; allowance?: Money }) {
 function RewardsContent({ viewer }: { viewer: Doc<"members"> }) {
   const list = useQuery(api.rewards.list, {});
   const chores = useQuery(api.chores.list, {});
-  const members = useQuery(api.members.list, {});
   const m = {
     give: useMutation(api.rewards.give),
     refund: useMutation(api.rewards.refund),
@@ -49,8 +48,7 @@ function RewardsContent({ viewer }: { viewer: Doc<"members"> }) {
   const isParent = viewer.role === "parent";
   const { outcome, isBusy, say, run } = useOutcome();
 
-  if (!list || !chores || !members) return null;
-  const kids = members.filter((k) => k.role === "child");
+  if (!list || !chores) return null;
   const currency = familyCurrency(
     list.rewards.map((r) => r.allowance),
     [...list.waiting, ...list.recent].map((p) => p.allowance),
@@ -101,7 +99,8 @@ function RewardsContent({ viewer }: { viewer: Doc<"members"> }) {
         <div className="col">
           <AddReward isParent={isParent} currency={currency} />
 
-          <PointsHistory viewer={viewer} kids={kids} />
+          {/* Every Child of the Family, by name, stands there with their Points. */}
+          <PointsHistory viewer={viewer} kids={chores.points} />
 
           {list.recent.length > 0 && (
             <div className="section">
@@ -367,7 +366,7 @@ function PointsHistory({ viewer, kids }: { viewer: Doc<"members">; kids: Kid[] }
   const [picked, setPicked] = useState<string>("");
   // The Child picked while still a Child here, else the first: the list can
   // change while the page is open.
-  const shown = kids.some((k) => k._id === picked) ? picked : (kids[0]?._id ?? "");
+  const shown = kids.some((k) => k.memberId === picked) ? picked : (kids[0]?.memberId ?? "");
   const memberId = (isChild ? viewer._id : shown) as Id<"members">;
   const history = useQuery(api.chores.pointsHistory, memberId ? { memberId } : "skip");
   if (!isChild && kids.length === 0) return null;
@@ -380,7 +379,7 @@ function PointsHistory({ viewer, kids }: { viewer: Doc<"members">; kids: Kid[] }
           <span>Child</span>
           <select value={shown} onChange={(e) => setPicked(e.target.value)} className="select">
             {kids.map((k) => (
-              <option key={k._id} value={k._id}>
+              <option key={k.memberId} value={k.memberId}>
                 {k.name}
               </option>
             ))}

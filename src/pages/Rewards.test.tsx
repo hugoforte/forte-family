@@ -12,7 +12,6 @@ const state = vi.hoisted(() => ({
   points: [] as { memberId: string; name: string; points: number }[],
   history: [] as unknown[],
   historyArgs: [] as unknown[],
-  members: null as unknown[] | null,
   mutation: vi.fn(async (_args: unknown): Promise<unknown> => ({ status: "applied" })),
 }));
 
@@ -24,13 +23,6 @@ vi.mock("convex/react", () => ({
     if (name === "chores:pointsHistory") {
       state.historyArgs.push(args);
       return state.history;
-    }
-    if (name === "members:list") {
-      return state.members ?? [
-        { _id: "pat", name: "Pat", role: "parent" },
-        { _id: "sam", name: "Sam", role: "child" },
-        { _id: "robin", name: "Robin", role: "child" },
-      ];
     }
     throw new Error(`Unexpected query ${name}`);
   },
@@ -60,7 +52,6 @@ afterEach(() => {
   state.points = [];
   state.history = [];
   state.historyArgs = [];
-  state.members = null;
 });
 
 describe("Rewards", () => {
@@ -334,6 +325,11 @@ describe("Rewards", () => {
     expect(within(history).getByText("-20")).toBeInTheDocument();
     cleanup();
 
+    // Each Child by name stands with their Points: the page asks for no other names.
+    state.points = [
+      { memberId: "sam", name: "Sam", points: 10 },
+      { memberId: "robin", name: "Robin", points: 0 },
+    ];
     show(parent);
     expect(state.historyArgs.at(-1)).toEqual({ memberId: "sam" });
     fireEvent.change(screen.getByLabelText("Child"), { target: { value: "robin" } });
@@ -342,10 +338,9 @@ describe("Rewards", () => {
 
   it("shows a Parent the history of a first Child added while the page is open", () => {
     state.rewards = { rewards: [], waiting: [], recent: [] };
-    state.members = [{ _id: "pat", name: "Pat", role: "parent" }];
     const { rerender } = show(parent);
     expect(screen.queryByLabelText("Child")).not.toBeInTheDocument();
-    state.members = [...state.members, { _id: "sam", name: "Sam", role: "child" }];
+    state.points = [{ memberId: "sam", name: "Sam", points: 0 }];
     rerender(
       <MemoryRouter initialEntries={["/chores/rewards"]}>
         <Rewards viewer={parent} />

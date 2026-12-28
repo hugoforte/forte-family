@@ -1,9 +1,10 @@
 import { useState, type ChangeEvent } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { IMPORT_BATCH } from "../../convex/lib/trainingRules";
 import { Empty } from "../design/Empty";
+import { NamesLost, UnnamedOption, useMembers } from "../design/familyNames";
 import { ShowErrorMessage } from "../design/notices";
 import { TrainingNav } from "../design/trainingUi";
 import { userMessage } from "../lib/errors";
@@ -70,12 +71,11 @@ export function TrainingImport({ viewer }: { viewer: Doc<"members"> }) {
 }
 
 function ImportContent({ viewer }: { viewer: Doc<"members"> }) {
-  const members = useQuery(api.members.list, {});
+  const names = useMembers();
   const [people, setPeople] = useState<Person[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  if (!members) return null;
   // A Member brings in their own history; a Parent anyone's.
-  const targets = viewer.role === "parent" ? members : members.filter((m) => m._id === viewer._id);
+  const { members: targets, isLost } = viewer.role === "parent" ? names : { members: [viewer], isLost: false };
 
   const choose = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -102,16 +102,19 @@ function ImportContent({ viewer }: { viewer: Doc<"members"> }) {
         {error && <p role="alert" className="form-msg alert-msg">{error}</p>}
       </div>
       {people?.length === 0 && <Empty icon="training">That export lists no one.</Empty>}
-      {people?.map((p) => <PersonImport key={p.userId} person={p} targets={targets} />)}
+      {people?.map((p) => <PersonImport key={p.userId} person={p} targets={targets} isLost={isLost} />)}
     </>
   );
 }
 
-function PersonImport({ person, targets }: { person: Person; targets: { _id: Id<"members">; name: string }[] }) {
+function PersonImport({ person, targets, isLost }: { person: Person; targets: { _id: Id<"members">; name: string }[] | undefined; isLost: boolean }) {
   const importWorkouts = useMutation(api.imports.workouts);
   const importProgram = useMutation(api.imports.program);
   // Chosen each time: a person brought in as the wrong Member takes deleting by hand.
-  const [memberId, setMemberId] = useState<string>(targets.length === 1 ? targets[0]._id : "");
+  // Once whoever was chosen left the Family it is asked again, never somebody else instead.
+  const [picked, setPicked] = useState("");
+  const only = picked === "" && targets?.length === 1 ? targets[0]._id : "";
+  const memberId = !targets || targets.some(({ _id }) => _id === picked) ? picked : only;
   const times = person.workouts.map((w) => w.at);
   const barbell = person.program?.weights.filter((w) => w.equipment === "barbell") ?? [];
   const elsewhere = person.program?.weights.filter((w) => w.equipment !== "barbell") ?? [];
@@ -178,22 +181,24 @@ function PersonImport({ person, targets }: { person: Person; targets: { _id: Id<
       </ul>
       <label className="field strong">
         <span>Bring in as</span>
-        <select className="select" value={memberId} onChange={(e) => setMemberId(e.target.value)} disabled={busy}>
-          {targets.length > 1 && <option value="">Choose a Member</option>}
-          {targets.map((m) => (
+        <select className="select" value={memberId} onChange={(e) => setPicked(e.target.value)} disabled={busy}>
+          {(targets?.length !== 1 || memberId === "") && <option value="">Choose a Member</option>}
+          {targets?.map((m) => (
             <option key={m._id} value={m._id}>
               {m.name}
             </option>
           ))}
+          {!targets && memberId !== "" && <UnnamedOption id={memberId} isLost={isLost} />}
         </select>
       </label>
+      {isLost && !busy && <NamesLost stops="Nothing is brought in without them." />}
       {person.program && (
         <label className="check">
           <input type="checkbox" checked={carryOn} onChange={(e) => setCarryOn(e.target.checked)} disabled={busy} />
           Carry on StrongLifts from these weights
         </label>
       )}
-      <button type="button" className="btn btn-primary btn-block" disabled={busy || memberId === "" || person.workouts.length + (carryOn ? 1 : 0) === 0} onClick={() => void bringIn()}>
+      <button type="button" className="btn btn-primary btn-block" disabled={busy || !targets || memberId === "" || person.workouts.length + (carryOn ? 1 : 0) === 0} onClick={() => void bringIn()}>
         Bring in
       </button>
       {progress && <p role="status" className="form-msg status-msg">{progress}</p>}

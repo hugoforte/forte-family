@@ -2,8 +2,9 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc } from "../../convex/_generated/dataModel";
+import { queriesFrom } from "../test/queriesFrom";
 
 const members = [
   { _id: "m-pat", name: "Pat", role: "parent" },
@@ -14,14 +15,15 @@ const state = vi.hoisted(() => ({
   calls: [] as [string, unknown][],
   answers: {} as Record<string, unknown>,
   failure: null as Error | null,
+  members: undefined as unknown,
 }));
 
 vi.mock("convex/react", () => ({
-  useQuery: (query: Parameters<typeof getFunctionName>[0]) => {
-    const name = getFunctionName(query);
-    if (name === "members:list") return members;
-    throw new Error(`Unexpected query ${name}`);
-  },
+  useQueries: queriesFrom((query) => {
+    if (getFunctionName(query) !== "members:list") throw new Error(`Unexpected query ${getFunctionName(query)}`);
+    if (state.members instanceof Error) throw state.members;
+    return state.members;
+  }),
   useMutation: (fn: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => {
     const name = getFunctionName(fn);
     state.calls.push([name, args]);
@@ -52,6 +54,9 @@ function chooseFile(text: string) {
   fireEvent.change(screen.getByLabelText("Export file"), { target: { files: [new File([text], "training.json", { type: "application/json" })] } });
 }
 
+beforeEach(() => {
+  state.members = members;
+});
 afterEach(() => {
   cleanup();
   state.calls = [];
@@ -134,6 +139,88 @@ describe("the history import page", () => {
     await screen.findByText("Person 1 in the old planner");
     fireEvent.click(screen.getByRole("button", { name: "Bring in" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Bringing history in logs Workouts as yours, so it needs Act in Training");
+  });
+
+  describe("while the names of the Family do not load", () => {
+    const as = () => screen.getByLabelText("Bring in as") as HTMLSelectElement;
+    const chosen = () => as().selectedOptions[0]?.textContent;
+    const bringIn = () => screen.getByRole("button", { name: "Bring in" });
+    async function show(role: "parent" | "child") {
+      const page = () => <TrainingImport viewer={viewer(role)} />;
+      const { rerender } = render(page(), { wrapper: MemoryRouter });
+      chooseFile(JSON.stringify(exported(2)));
+      await screen.findByText("Person 1 in the old planner");
+      return (names: unknown) => {
+        state.members = names;
+        rerender(page());
+      };
+    }
+
+    it("keeps the file and whom it was for, and brings nothing in for a name that is not here", async () => {
+      const turn = await show("parent");
+      fireEvent.change(as(), { target: { value: "m-sam" } });
+      fireEvent.click(screen.getByLabelText("Carry on StrongLifts from these weights"));
+      turn(new Error("Server Error"));
+      expect(chosen()).toBe("A name that is not here");
+      expect(screen.getByRole("alert")).toHaveTextContent("The names of the Family could not load. Nothing is brought in without them. What you wrote is still here. Try again in a moment.");
+      expect(bringIn()).toBeDisabled();
+      turn(undefined);
+      expect(chosen()).toBe("Loading…");
+      expect(bringIn()).toBeDisabled();
+      turn(members);
+      expect(chosen()).toBe("Sam");
+      expect(screen.getByLabelText("Carry on StrongLifts from these weights")).not.toBeChecked();
+      expect(bringIn()).toBeEnabled();
+    });
+
+    it("never takes a Parent for whom it is because nobody else is there yet", async () => {
+      state.members = new Error("Server Error");
+      const turn = await show("parent");
+      expect(as()).toHaveValue("");
+      expect(bringIn()).toBeDisabled();
+      turn(members);
+      expect(chosen()).toBe("Choose a Member");
+      expect(bringIn()).toBeDisabled();
+    });
+
+    it("asks again for whom it is once that Member left", async () => {
+      const turn = await show("parent");
+      fireEvent.change(as(), { target: { value: "m-sam" } });
+      turn([...members.slice(0, 1), { _id: "m-robin", name: "Robin", role: "child" }]);
+      expect(chosen()).toBe("Choose a Member");
+      expect(bringIn()).toBeDisabled();
+      // Also when the Parent is the only one left: it was not their history.
+      turn(members.slice(0, 1));
+      expect(chosen()).toBe("Choose a Member");
+      expect(bringIn()).toBeDisabled();
+    });
+
+    it("goes on with what is on its way, and does not say that nothing is", async () => {
+      const turn = await show("parent");
+      fireEvent.change(as(), { target: { value: "m-sam" } });
+      let answer = (_: unknown) => {};
+      state.answers["imports:workouts"] = new Promise((resolve) => (answer = resolve));
+      state.answers["imports:program"] = { leftOut: [] };
+      fireEvent.click(bringIn());
+      turn(new Error("Server Error"));
+      expect(screen.getByRole("status")).toHaveTextContent("Bringing in 2 of 2…");
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      answer({ added: 2, untagged: 0, refused: [] });
+      expect(await screen.findByText("2 Workouts brought in. StrongLifts carries on from its weights.")).toBeInTheDocument();
+      expect(state.calls.map(([name, args]) => [name, (args as { memberId: string }).memberId])).toEqual([
+        ["imports:workouts", "m-sam"],
+        ["imports:program", "m-sam"],
+      ]);
+      expect(screen.getByRole("alert")).toHaveTextContent("Nothing is brought in without them.");
+    });
+
+    it("needs none of them for a Child, who brings in their own", async () => {
+      state.members = new Error("Server Error");
+      await show("child");
+      expect(chosen()).toBe("Sam");
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(bringIn()).toBeEnabled();
+    });
   });
 
   it("says when the file is not an export", async () => {
