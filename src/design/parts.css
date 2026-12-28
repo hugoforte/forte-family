@@ -544,7 +544,7 @@
   .item-row > .action-form { flex: 1 1 100%; min-width: 0; padding: 0.25rem 4px 0.75rem min(1rem, 16px); }
   .card .lines > .item-row > .action-form { padding-left: 0; }
   .action-form .seg button { padding: 0 min(0.75rem, 12px); }
-  .action-link { display: flex; align-items: center; min-height: 2.75rem; min-width: 0; overflow-wrap: anywhere; color: var(--ff-accent); }
+  .action-link { display: flex; align-items: center; min-height: 2.75rem; min-width: 0; overflow-wrap: anywhere; color: var(--ff-accent); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
   .decision-mark { display: block; font-size: 0.8125rem; line-height: 1.125rem; color: var(--ff-accent); }
   .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .agenda-stop { display: block; width: 100%; min-height: 3rem; padding: 0.5rem 0.375rem 0.5rem 1rem; text-align: left; overflow-wrap: anywhere; }
