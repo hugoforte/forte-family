@@ -913,6 +913,18 @@ describe("what is bought often", () => {
     expect(shop.items.find(({ _id }) => _id === "eggs")).not.toHaveProperty("isLeftOut", true);
   });
 
+  it("is offered again also when somebody else was quicker to want that", async () => {
+    show();
+    await later(0);
+    await press("Buy again");
+    await press("Leave out Eggs");
+    act(() => doneBy(kim, "leaveOut", { itemId: "eggs", isLeftOut: false }));
+    await press("Offer Eggs again");
+    expect(often()[0]).toBe("Eggs | 12 | Leave out | Add");
+    await press("Leave out Eggs");
+    expect(calls("leaveOut").at(-1)).toEqual({ itemId: "eggs", isLeftOut: true });
+  });
+
   it("lets a Child leave out what they put on the list last, and is asked for at Suggest", async () => {
     show("/food/shopping", theo);
     await later(0);

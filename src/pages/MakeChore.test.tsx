@@ -352,6 +352,15 @@ describe("what is typed about the Chore", () => {
     expect(screen.getByText("“Bins to the street” is a Chore now, for Theo Marlowe: 5 Points once a Parent confirms it.")).toBeInTheDocument();
   });
 
+  it.each([["Points", "5"], ["Chore", "Bins to the street"], ["Due (optional)", "2027-01-09T09:00"]])("waits when it is the %s alone", async (label, value) => {
+    const router = show();
+    await open();
+    type(label, value);
+    await go(router, "/tasks");
+    await go(router, "/tasks/task/bins");
+    expect(field(label).value).toBe(value);
+  });
+
   it("does not wait when it is nothing", async () => {
     const router = show();
     await open();
