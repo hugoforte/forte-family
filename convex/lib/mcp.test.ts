@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { ConvexError } from "convex/values";
-import { handleMcpMessage, LATEST_PROTOCOL_VERSION, type McpTool } from "./mcp";
+import { calledTool, handleMcpMessage as handle, LATEST_PROTOCOL_VERSION, type McpTool } from "./mcp";
 
-const tools: McpTool[] = [
+type Tool = McpTool & { run: (args: Record<string, unknown>) => Promise<unknown> };
+const handleMcpMessage = async (message: unknown, among: Tool[]) => await handle(message, among, async (args) => await calledTool(message, among)!.run(args));
+
+const tools: Tool[] = [
   { name: "who_am_i", description: "Who you act for", run: async () => ({ actingFor: "Sam" }) },
   {
     name: "refused",
@@ -94,7 +97,7 @@ describe("handleMcpMessage", () => {
   });
 
   it("treats a tool that returns anything but an object as a bug", async () => {
-    const list: McpTool = { name: "list", description: "A bare list", run: async () => [1, 2] };
+    const list: Tool = { name: "list", description: "A bare list", run: async () => [1, 2] };
     await expect(handleMcpMessage(call("tools/call", { name: "list" }), [list])).rejects.toThrow(
       "Tool list returned something other than an object",
     );

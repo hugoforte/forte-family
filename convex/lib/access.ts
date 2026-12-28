@@ -2,7 +2,9 @@ import { ConvexError } from "convex/values";
 import type { QueryCtx, MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import {
+  ACCESS_LEVEL_NAMES,
   AREA_NAMES,
+  AREAS,
   decide,
   effectiveLevel,
   type AccessLevel,
@@ -118,6 +120,21 @@ export async function levelFor(ctx: QueryCtx | MutationCtx, caller: Caller, area
   if (caller.kind === "member") return memberLevel;
   const own = await storedLevel(ctx, "agent", caller.member._id, area);
   return own.counts ? effectiveLevel(own.level, memberLevel) : "off";
+}
+
+export async function isOffEverywhere(ctx: Ctx, caller: Caller): Promise<boolean> {
+  for (const area of AREAS) if ((await levelFor(ctx, caller, area)) !== "off") return false;
+  return true;
+}
+
+// What an Agent hears of itself, also with Off in every Area.
+export const NO_ACCESS_YET = "A Parent has not given you Access to any Area yet";
+export async function whoIsAgent(ctx: Ctx, agent: Extract<Caller, { kind: "agent" }>) {
+  // By Area name: Off, See, Suggest or Act.
+  const access: Record<string, string> = {};
+  for (const area of AREAS) access[AREA_NAMES[area]] = ACCESS_LEVEL_NAMES[await levelFor(ctx, agent, area)];
+  const { name, role } = agent.member;
+  return { actingFor: `${name}'s Agent`, member: { name, role }, access };
 }
 
 // Throws when the caller's Access in the Area does not allow the operation;

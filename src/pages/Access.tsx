@@ -10,7 +10,12 @@ import {
   type AccessLevel,
   type Area,
 } from "../../convex/lib/accessRules";
+import { useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
+import { namesText } from "../lib/sharing";
+import { clockText } from "../lib/time";
+
+const DAY_MS = 24 * 60 * 60_000;
 
 const LEVEL_HELP: Record<AccessLevel, string> = {
   off: "nothing",
@@ -30,6 +35,8 @@ function subjectKey(subject: Subject): string {
 // do in each Area. One subject at a time, so it fits a phone.
 export function Access({ viewer }: { viewer: Doc<"members"> }) {
   const rows = useQuery(api.access.forFamily, viewer.role === "parent" ? {} : "skip");
+  const limitsMet = useQuery(api.access.limitsMet, viewer.role === "parent" ? {} : "skip");
+  const now = useNow(JSON.stringify(limitsMet ?? ""));
   const set = useMutation(api.access.set);
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -45,6 +52,10 @@ export function Access({ viewer }: { viewer: Doc<"members"> }) {
   if (!rows || rows.length === 0) return null;
   // When the chosen subject is gone (a Member removed), the first is shown.
   const row = rows.find((r) => subjectKey(r.subject) === selected) ?? rows[0];
+  // By the days of UTC, as the limits go.
+  const today = Math.floor(now / DAY_MS);
+  const metToday = new Set(limitsMet?.filter(({ day, from }) => day === today && from <= now).map(({ memberId }) => `agent:${memberId}`));
+  const atLimit = rows.filter(({ subject }) => metToday.has(subjectKey(subject))).map(({ label }) => label);
 
   async function change(area: Area, level: AccessLevel) {
     setError(null);
@@ -65,6 +76,11 @@ export function Access({ viewer }: { viewer: Doc<"members"> }) {
       </div>
       <div className="columns">
         <div className="col">
+          {atLimit.length > 0 && (
+            <p role="status" className="form-msg">
+              {namesText(atLimit)} met the daily limit, and can do something again at {clockText((today + 1) * DAY_MS)}. The app works on for everybody.
+            </p>
+          )}
           <div className="levels-help">
             {ACCESS_LEVELS.map((level) => (
               <p key={level}>

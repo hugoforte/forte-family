@@ -6,10 +6,12 @@ import type { ActionCtx } from "./_generated/server";
 import { api, internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { ACCESS_LEVELS, type AccessLevel } from "./lib/accessRules";
-import { CALL_BYTES, LOST_BYTES, MAX_BYTES_A_DAY, MAX_CALLS, MAX_CALLS_A_MINUTE, MAX_ITEMS_A_DAY, MAX_MEALS_A_DAY, MAX_RECIPES_A_DAY } from "./lib/agentUse";
+import { CALL_BYTES, endCall, LOST_BYTES, MAX_BYTES_A_DAY, MAX_CALLS, MAX_CALLS_A_MINUTE, MAX_ITEMS_A_DAY, MAX_MEALS_A_DAY, MAX_RECIPES_A_DAY } from "./lib/agentUse";
 import { MAX_SAID_ITEMS } from "./lib/shoppingRules";
 import { describeActivity } from "../src/lib/activity";
-import { foodTools, NOT_KNOWN } from "./mcpFood";
+import { NOT_KNOWN } from "./mcpDoor";
+import { FOOD_TOOLS } from "./mcpFood";
+import { endpointOf, useTool } from "./test.setup";
 import { everybody, NOW, refusal, TODAY, type Family } from "./test.tasks";
 
 const [PARENT, CHILD] = ["user_parent", "user_child"];
@@ -17,10 +19,7 @@ const [PARENT, CHILD] = ["user_parent", "user_child"];
 const [MON, TUE, WED] = ["2027-01-04", "2027-01-05", "2027-01-06"];
 
 type Answer = { status?: string; note?: string; about?: string; allergies?: string; items?: { item: string; result: string; onTheList?: string }[]; recipes?: { recipeId: string; name: string; servings?: string }[] } & Record<string, unknown>;
-const toolsOf = (f: Family, who: string) => foodTools({ runQuery: f.t.query, runMutation: f.t.mutation } as unknown as ActionCtx, who);
-async function use(f: Family, who: string, name: string, args: Record<string, unknown> = {}): Promise<Answer> {
-  return (await toolsOf(f, who).find((tool) => tool.name === name)!.run(args)) as Answer;
-}
+const use = async (f: Family, who: string, name: string, args: Record<string, unknown> = {}) => (await useTool(endpointOf(f.t), who, name, args)) as Answer;
 
 const setAgent = async (f: Family, level: AccessLevel) => {
   for (const memberId of [f.ids.pat, f.ids.sam]) await f.as.pat.mutation(api.access.set, { subject: { kind: "agent", memberId }, area: "food", level });
@@ -93,11 +92,9 @@ const TOOLS: Record<string, Row> = {
 };
 
 describe("each tool for Food", () => {
-  it("is in the table below, and none of them ticks, takes off, deletes or takes a link", async () => {
-    const f = await family();
-    const tools = toolsOf(f, PARENT);
-    expect(new Set(tools.map(({ name }) => name))).toEqual(new Set(Object.keys(TOOLS).map((name) => name.split(" ")[0])));
-    for (const { inputSchema } of tools) expect(JSON.stringify(inputSchema ?? {})).not.toMatch(/"(link|url|uri|image|photo)"|https?:/i);
+  it("is in the table below, and none of them ticks, takes off, deletes or takes a link", () => {
+    expect(new Set(FOOD_TOOLS.map(({ name }) => name))).toEqual(new Set(Object.keys(TOOLS).map((name) => name.split(" ")[0])));
+    for (const { inputSchema } of FOOD_TOOLS) expect(JSON.stringify(inputSchema ?? {})).not.toMatch(/"(link|url|uri|image|photo)"|https?:/i);
   });
 
   const levels = ["nothing chosen", ...ACCESS_LEVELS] as const;
@@ -160,6 +157,14 @@ describe("each tool for Food", () => {
     const { toBuy } = (await use(f, PARENT, "get_shopping_list")) as { toBuy?: string[] };
     expect(await use(f, PARENT, "add_to_shopping_list", { items: [{ name: toBuy!.find((name) => name.includes("Beans")) }] })).toMatchObject({ status: "unchanged" });
     expect(await list(f)).toHaveLength(2);
+  });
+
+  it("plans a Recipe whose name has a keycap, by the name that another tool gave", async () => {
+    const f = await family();
+    const { recipeId } = await f.as.pat.mutation(api.recipes.add, { name: "1\uFE0F\u20E3 Soup", ingredients: "2 onions" });
+    const { recipes: found } = await use(f, PARENT, "find_recipes", { words: "soup" });
+    expect(await use(f, PARENT, "plan_meal", { date: TUE, food: found![0].name })).toMatchObject({ status: "done", note: expect.stringMatching(/Recipe of that name/) });
+    expect((await f.as.pat.query(api.meals.days, { first: TODAY })).meals[1]).toMatchObject({ recipeId });
   });
 
   it("is refused to somebody who is no Member any more, or never was", async () => {
@@ -400,7 +405,7 @@ describe("the Recipes to an Agent", () => {
     for (let i = 0; i < 2; i++) answers.push(await use(f, PARENT, "add_recipe", { ...soup, name: "Pie" }));
     expect(answers.map(({ status }) => status)).toEqual([undefined, undefined, "done", "unchanged", "proposed", "proposed"]);
     for (const { allergies } of answers) expect(allergies).toMatch(/^Forte Family does not check for allergies\. Never say that a Recipe is safe .*read the package\.$/);
-    for (const name of ["find_recipes", "get_recipe"]) expect(toolsOf(f, PARENT).find((tool) => tool.name === name)!.description).toContain("does not check for allergies");
+    for (const name of ["find_recipes", "get_recipe"]) expect(FOOD_TOOLS.find((tool) => tool.name === name)!.description).toContain("does not check for allergies");
   });
 
   it("get a new one from text, by whom, and only once", async () => {
@@ -473,7 +478,9 @@ describe("how much one Agent does", () => {
     await refusal(call);
     return (await bytesNow(f)) - before;
   };
-  const NOT_TODAY = /^The Agents of the Family looked up as much in Food as they may on one day \(UTC\)\. Nothing was done\. This works again after midnight UTC, in about \d+ hours?\. Until then a person can do it in the app$/;
+  const begin = async (f: Family, workosUserId: string) => (await f.t.mutation(internal.mcpDoor.begin, { workosUserId, area: "food" }))!;
+  const end = async (f: Family, who: keyof Family["ids"], turn: number, took: number) => await f.t.run(async (ctx) => await endCall(ctx, f.ids[who], turn, took));
+  const NOT_TODAY = /^The Agents of the Family looked up as much as they may on one day \(UTC\)\. Nothing was done\. This works again after midnight UTC, in about \d+ hours?\. Until then a person can do it in the app\. Call no tool of this server before then: each answers the same$/;
   const manyRecipes = async (f: Family, count: number, letters: number) =>
     await f.t.run(async (ctx) => {
       for (let i = 0; i < count; i++) await ctx.db.insert("recipes", { name: `Dish ${i}`, words: `dish ${i}`, finds: "rice ".repeat(letters / 5).trim(), version: 1 });
@@ -561,8 +568,7 @@ describe("how much one Agent does", () => {
   it("counts what no tool can see: the counting itself, and a page that reads a change", async () => {
     const f = await family();
     for (const args of [{}, { recipeId: "none" }]) expect(await taken(f, use(f, PARENT, "get_recipe", args))).toBeGreaterThanOrEqual(CALL_BYTES);
-    const mine = { workosUserId: PARENT, memberId: f.ids.pat, turn: (await f.t.mutation(internal.mcpFood.begin, { workosUserId: PARENT }))! };
-    const run = async (tool: string, args: object) => (await f.t.mutation(internal.mcpFood.run, { ...mine, tool, arguments: JSON.stringify(args) })).bytes;
+    const run = async (tool: string, args: Record<string, unknown>) => (await taken(f, use(f, PARENT, tool, args))) - CALL_BYTES;
     await boughtBefore(f, 500);
     await f.t.run(async (ctx) => {
       for (const { _id, status } of await ctx.db.query("shoppingItems").collect()) if (status === "away") await ctx.db.patch("shoppingItems", _id, { status: "open" });
@@ -588,8 +594,8 @@ describe("how much one Agent does", () => {
   it("does nothing while another call has its turn for long", async () => {
     const f = await family();
     const before = await everything(f);
-    expect(await f.t.mutation(internal.mcpFood.begin, { workosUserId: CHILD })).toBeGreaterThan(NOW + 20_000);
-    expect(await f.t.mutation(internal.mcpFood.begin, { workosUserId: PARENT })).toBe(null);
+    expect(await begin(f, CHILD)).toBeGreaterThan(NOW + 20_000);
+    expect(await begin(f, PARENT)).toBe(null);
     const call = refusal(use(f, PARENT, "add_to_shopping_list", { items: [{ name: "Milk" }] }));
     await vi.advanceTimersByTimeAsync(20_000);
     expect(await call).toBe("Other calls of the Family's Agents are still running. Nothing was done. Call this again in a moment, one call after another");
@@ -598,17 +604,17 @@ describe("how much one Agent does", () => {
 
   it("counts a call that broke off as a dear one, once", async () => {
     const f = await family();
-    const turn = (await f.t.mutation(internal.mcpFood.begin, { workosUserId: CHILD }))!;
+    const turn = await begin(f, CHILD);
     vi.setSystemTime(turn);
     await use(f, PARENT, "get_shopping_list");
     const after = await bytesNow(f);
     expect(after).toBeGreaterThan(LOST_BYTES);
     // Its end comes after all.
-    await f.t.mutation(internal.mcpFood.end, { memberId: f.ids.sam, turn, took: 1_000 });
+    await end(f, "sam", turn, 1_000);
     expect(await bytesNow(f)).toBe(after);
     // One that the backend stopped, and the next one does not wait for it.
     const ctx = { runQuery: f.t.query, runMutation: async (what: never, args: { tool?: string }) => (args.tool ? await Promise.reject(new Error("Too many bytes read")) : await (f.t.mutation as ActionCtx["runMutation"])(what, args as never)) } as unknown as ActionCtx;
-    await expect(foodTools(ctx, PARENT)[0].run({})).rejects.toThrow("Too many bytes read");
+    await expect(useTool(ctx, PARENT, "get_shopping_list")).rejects.toThrow("Too many bytes read");
     expect(await bytesNow(f)).toBe(after + CALL_BYTES + LOST_BYTES);
     expect(await use(f, CHILD, "get_shopping_list")).toMatchObject({ toBuy: ["Plums"] });
   });
@@ -616,34 +622,33 @@ describe("how much one Agent does", () => {
   it("has no room for the next call once one that broke off took the rest of the day", async () => {
     const f = await family();
     await used(f, "sam", { bytes: MAX_BYTES_A_DAY - LOST_BYTES - CALL_BYTES });
-    const turn = (await f.t.mutation(internal.mcpFood.begin, { workosUserId: CHILD }))!;
+    const turn = await begin(f, CHILD);
     vi.setSystemTime(turn);
     const before = await usedNow(f);
-    expect(await refusal(f.t.mutation(internal.mcpFood.begin, { workosUserId: PARENT }))).toMatch(NOT_TODAY);
+    expect(await refusal(begin(f, PARENT))).toMatch(NOT_TODAY);
     for (let i = 0; i < 2; i++) expect(await refusal(use(f, PARENT, "get_shopping_list"))).toMatch(NOT_TODAY);
     expect(await usedNow(f)).toEqual(before);
     // It ends after all, and counts for what it took.
-    await f.t.mutation(internal.mcpFood.end, { memberId: f.ids.sam, turn, took: 1_000 });
+    await end(f, "sam", turn, 1_000);
     expect(await use(f, PARENT, "get_shopping_list")).toMatchObject({ toBuy: ["Plums"] });
   });
 
   it("does nothing for a call whose turn is over, and all for one that is only late", async () => {
     const f = await family();
     const milk = { workosUserId: CHILD, memberId: f.ids.sam, tool: "add_to_shopping_list", arguments: JSON.stringify({ items: [{ name: "Milk" }] }) };
-    const lost = (await f.t.mutation(internal.mcpFood.begin, { workosUserId: CHILD }))!;
+    const lost = await begin(f, CHILD);
     vi.setSystemTime(lost);
-    const turn = (await f.t.mutation(internal.mcpFood.begin, { workosUserId: CHILD }))!;
+    const turn = await begin(f, CHILD);
     const before = [await everything(f), await usedNow(f)];
-    expect(await f.t.mutation(internal.mcpFood.run, { ...milk, turn: lost })).toMatchObject({ refused: expect.stringMatching(/took too long.*Nothing was done/) });
+    expect(await f.t.mutation(internal.mcpDoor.run, { ...milk, turn: lost })).toMatchObject({ refused: expect.stringMatching(/took too long.*Nothing was done/) });
     expect([await everything(f), await usedNow(f)]).toEqual(before);
     vi.setSystemTime(turn + 60_000);
-    expect(await f.t.mutation(internal.mcpFood.run, { ...milk, turn })).toMatchObject({ answer: { status: "done" } });
+    expect(await f.t.mutation(internal.mcpDoor.run, { ...milk, turn })).toMatchObject({ answer: { status: "done" } });
   });
 
   it("is not over for good after one very dear call", async () => {
     const f = await family();
-    const turn = (await f.t.mutation(internal.mcpFood.begin, { workosUserId: PARENT }))!;
-    await f.t.mutation(internal.mcpFood.end, { memberId: f.ids.pat, turn, took: 2 * MAX_BYTES_A_DAY });
+    await end(f, "pat", await begin(f, PARENT), 2 * MAX_BYTES_A_DAY);
     expect(await refusal(use(f, PARENT, "get_shopping_list"))).toMatch(NOT_TODAY);
     vi.setSystemTime(NOW + 24 * 60 * 60_000);
     expect(await use(f, PARENT, "get_shopping_list")).toMatchObject({ toBuy: ["Plums"] });
@@ -658,7 +663,7 @@ describe("how much one Agent does", () => {
     const again = async () => {
       asked.length = 0;
       const before = await usedNow(f);
-      const said = await refusal(foodTools(ctx, PARENT)[0].run({}));
+      const said = await refusal(useTool(ctx, PARENT, "get_shopping_list"));
       expect([asked, await usedNow(f)]).toEqual([["query"], before]);
       return said;
     };
