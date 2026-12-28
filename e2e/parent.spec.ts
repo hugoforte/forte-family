@@ -126,7 +126,7 @@ test("a page in two columns on a laptop is read and tabbed through down the left
 test("no page scrolls sideways when text is twice as large", async ({ page }) => {
   // It loads the app once for each page.
   test.slow();
-  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/health/trends", "/health/visits", "/health/medications", "/health/medications/past", "/health/sharing", "/calendar", "/tasks", "/tasks/projects", "/tasks/import", "/food/shopping", "/food/paste", "/food/recipes", "/food/plan", "/food/plan/week", "/meetings", "/meetings/day", "/meetings/parts", "/proposals", "/family", "/access", "/theme"]) {
+  for (const path of ["/", "/chores", "/chores/rewards", "/training", "/training/connections", "/health", "/health/add", "/health/trends", "/health/visits", "/health/medications", "/health/medications/past", "/health/sharing", "/calendar", "/tasks", "/tasks/projects", "/tasks/import", "/food/shopping", "/food/paste", "/food/recipes", "/food/plan", "/food/plan/week", "/meetings", "/meetings/day", "/meetings/parts", "/proposals", "/family", "/access", "/theme", "/agent"]) {
     await page.goto(path);
     // Every one of these has a second heading once its content is in, but
     // Access, the Projects, what is to buy, the Recipes, the forms to add an
@@ -277,6 +277,41 @@ for (const area of ["Food", "Meetings"]) {
     await expect(page.getByRole("list", { name: "Activity" }).getByText(`Pat Example set the Access of Robin Example's Agent in ${area} to Act`).first()).toBeVisible();
   });
 }
+
+test("a Parent reads what to say to their Agent once it has Access, and copies the address for an assistant", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/");
+  await openFromMore(page, "Your Agent");
+  const setFood = async (level: string) => {
+    await page.getByRole("link", { name: "Set its Access" }).click();
+    const food = page.getByRole("list", { name: "Access of Pat Example's Agent" }).getByLabel("Food");
+    await food.selectOption(level);
+    await expect(food).toBeEnabled();
+    await expect(food).toHaveValue(level);
+    await page.getByRole("link", { name: "Back to Your Agent" }).click();
+  };
+  const say = page.getByRole("list", { name: "What to say: Food" });
+  await setFood("suggest");
+  await expect(say.getByRole("listitem").filter({ hasText: "Put milk and two lemons" })).toContainText("A Parent is asked first");
+  await page.getByRole("button", { name: "Show 4 more: Food" }).click();
+  await expect(say.getByRole("listitem")).toHaveCount(8);
+  await expect(say.getByRole("listitem").nth(4)).toBeFocused();
+
+  await page.getByRole("button", { name: "Copy the address" }).click();
+  await expect(page.getByText("Copied.")).toBeVisible();
+  const address = await page.getByLabel("The address for an assistant").inputValue();
+  expect(address).toMatch(/\/mcp$/);
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(address);
+  for (const part of ["Steps for Claude", "Steps for ChatGPT", "Steps for Gemini", "When it does not work"]) {
+    await page.getByRole("button", { name: `Show: ${part}` }).click();
+    await expect(page.getByRole("button", { name: `Hide: ${part}` })).toBeVisible();
+    await expectPhoneLayout(page);
+  }
+
+  await setFood("off");
+  await expect(page.getByText("Your Agent can do nothing yet")).toBeVisible();
+  await expect(say).toHaveCount(0);
+});
 
 test("a Parent adds an Observation of their own, changes it and deletes it, and sees a Child's", async ({ page }) => {
   // Each part of the page that still loads is a status too.

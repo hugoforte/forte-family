@@ -42,6 +42,17 @@ test("a Child cannot set Access", async ({ page }) => {
   await expect(page.getByText("Only a Parent sets Access.")).toBeVisible();
 });
 
+test("a Child reads of their own Agent alone, and of no way to connect one", async ({ page }) => {
+  await page.goto("/");
+  await openFromMore(page, "Your Agent");
+  const main = page.getByRole("main");
+  await expect(main.getByText("Your Agent can do nothing yet: it is Off in every Area.")).toBeVisible();
+  await expect(main.getByText("Ask a Parent about it.")).toBeVisible();
+  await expect(main.getByRole("heading", { level: 2 })).toHaveCount(1);
+  await expect(main.getByRole("textbox")).toHaveCount(0);
+  await expectPhoneLayout(page);
+});
+
 test("a Child's Home shows their Chores and Points, and nothing only a Parent decides", async ({ page }) => {
   await page.goto("/");
   const main = page.getByRole("main");

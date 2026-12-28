@@ -9,6 +9,7 @@ import { themeFor } from "../../convex/lib/themes";
 import { showThemeFromNowOn } from "../lib/look";
 import { PLAN_LIST_PATH, PLAN_PATH } from "../lib/mealPlan";
 import { forgetDeviceOnSignOut } from "../lib/push";
+import { agentIn } from "../lib/agentLink";
 import { leaveUnasked, loadAnew, rememberSignOut } from "../lib/signedOut";
 import { weekSearch } from "../lib/week";
 import { areaOf } from "./area";
@@ -31,6 +32,7 @@ const BACK = [
   { from: "/activity", to: "/more", label: "More" },
   { from: "/notifications", to: "/more", label: "More" },
   { from: "/theme", to: "/more", label: "More" },
+  { from: "/agent", to: "/more", label: "More" },
   { from: "/health", to: "/more", label: "More" },
   { from: "/calendar", to: "/more", label: "More" },
   { from: "/calendar/event/:id", to: "/calendar", label: "Calendar" },
@@ -96,6 +98,7 @@ function backFrom(pathname: string, state: unknown, isParent: boolean): Back | u
     const meeting = meetingOf(state);
     if (meeting) return { to: meeting, label: meeting === "/meetings" ? "Meetings" : "Family Meeting" };
   }
+  if (matchPath("/access", pathname) && agentIn(state)) return { to: "/agent", label: "Your Agent" };
   if (isParent && matchPath(PARENTS_PATH, pathname)) return parentsPageOf(state) ? toParents() : { to: "/meetings", label: "Meetings" };
   return BACK.find((page) => matchPath(page.from, pathname));
 }

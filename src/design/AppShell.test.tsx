@@ -143,6 +143,7 @@ describe("the main navigation", () => {
     ["/activity", "More"],
     ["/notifications", "More"],
     ["/theme", "More"],
+    ["/agent", "More"],
     ["/health", "More"],
     ["/health/add", "More"],
     ["/calendar", "More"],
@@ -352,6 +353,7 @@ describe("the way back", () => {
     ["/activity", "More", "/more"],
     ["/notifications", "More", "/more"],
     ["/theme", "More", "/more"],
+    ["/agent", "More", "/more"],
     ["/access", "Family", "/family"],
     ["/training/import", "Training", "/training"],
     ["/health/add", "Health", "/health"],
@@ -405,6 +407,21 @@ describe("the way back", () => {
   ])("from a Task is to the Project or the Meeting it was opened from: %j", (carried, label, to) => {
     render(
       <MemoryRouter initialEntries={[{ pathname: "/tasks/task/t1", state: carried }]}>
+        <AppShell viewer={dana}>
+          <p>Page</p>
+        </AppShell>
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("link", { name: `Back to ${label}` })).toHaveAttribute("href", to);
+  });
+
+  it.each([
+    [{ agentOf: "dana" }, "Your Agent", "/agent"],
+    [{ agentOf: 11 }, "Family", "/family"],
+    [null, "Family", "/family"],
+  ])("from Access is to Your Agent when that led there: %j", (carried, label, to) => {
+    render(
+      <MemoryRouter initialEntries={[{ pathname: "/access", state: carried }]}>
         <AppShell viewer={dana}>
           <p>Page</p>
         </AppShell>

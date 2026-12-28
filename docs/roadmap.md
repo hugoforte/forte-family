@@ -27,7 +27,7 @@ Slices 1 to 4 are done. So are the four themes each Member picks from, on every 
 
 Slice 9, Meetings, has begun with the agenda: everyone writes what they want to talk about at the Family Meeting, for everyone or for the Parents first, and a Parent sets its day. The Family goes through it together, on one phone or on several, writes Minutes and Decisions, makes a Task of a line, and looks back at past Meetings. The next one begins with how those Tasks stand, and each has the week ahead: the Tasks, what waits under Chores and Rewards, the Meals with a way to plan the days that have none, and the Shopping List. Whoever wants it gets one Reminder about an hour before. The Parents hold a Meeting of their own in the same way, without a Reminder. The Agent of a Member can put something on the agenda, for everyone to read, and learns nothing of what is there. It has no recording yet and nothing for the Family Agent.
 
-Slice 10 has begun with the Notes: a Member writes one, chooses who sees it, finds it by its words, changes it and deletes it with Undo. No Agent opens any yet, and nobody talks to an Agent in the app.
+Slice 10 has begun with the Notes: a Member writes one, chooses who sees it, finds it by its words, changes it and deletes it with Undo. No Agent opens any yet. The page "Your Agent" says what a Member's Agent may do now, what to say to it, how a Parent connects an AI assistant and how it stops. Nobody talks to an Agent in the app itself yet.
 
 Slice 5 needs slice 3 for Reminders, and slices 5 and 6 need slice 4 for the Connector interface. The current planner is switched off once slices 4 and 5 have replaced its pages and slice 9 has run a real Family Meeting.
 

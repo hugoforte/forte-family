@@ -58,13 +58,13 @@ describe("More", () => {
   it("lists for a Parent every page that has no tab", () => {
     show(dana);
     expect(linksIn("Family")).toEqual(["/family", "/access", "/activity"]);
-    expect(linksIn("Setup")).toEqual(["/theme", "/notifications", "/training/connections"]);
+    expect(linksIn("Setup")).toEqual(["/theme", "/notifications", "/training/connections", "/agent"]);
   });
 
   it("leaves out for a Child the pages only a Parent sees", () => {
     show(theo);
     expect(linksIn("Family")).toEqual(["/family"]);
-    expect(linksIn("Setup")).toEqual(["/theme", "/notifications", "/training/connections"]);
+    expect(linksIn("Setup")).toEqual(["/theme", "/notifications", "/training/connections", "/agent"]);
   });
 
   it("lists Health first, in words that say nothing of anyone's", () => {

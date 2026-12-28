@@ -61,6 +61,7 @@ import { TemplatePage } from "./pages/Template";
 import { Tasks } from "./pages/Tasks";
 import { TasksImport } from "./pages/TasksImport";
 import { Theme } from "./pages/Theme";
+import { YourAgent } from "./pages/YourAgent";
 import { NotFound } from "./pages/NotFound";
 
 export default function App() {
@@ -177,6 +178,7 @@ function MemberGate({ onUnsaved }: { onUnsaved: (unsaved: boolean) => void }) {
           <Route path="/reminder" element={<Reminder />} />
           <Route path="/notifications" element={<Notifications viewer={viewer} />} />
           <Route path="/theme" element={<Theme viewer={viewer} />} />
+          <Route path="/agent" element={<YourAgent viewer={viewer} />} />
           <Route path="/more" element={<More viewer={viewer} />} />
           <Route path="/family" element={<Family viewer={viewer} />} />
           <Route path="/activity" element={<Activity viewer={viewer} />} />
