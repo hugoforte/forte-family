@@ -7,10 +7,9 @@ import { api } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { ACCESS_LEVELS, type AccessLevel } from "./lib/accessRules";
 import { MAX_CALLS, MAX_CALLS_A_MINUTE, MAX_ITEMS_A_DAY, MAX_MEALS_A_DAY, MAX_RECIPES_A_DAY } from "./lib/agentUse";
-import { ONLY_A_MEMBER_LINKS } from "./lib/recipes";
 import { MAX_SAID_ITEMS } from "./lib/shoppingRules";
 import { describeActivity } from "../src/lib/activity";
-import { foodTools } from "./mcpFood";
+import { foodTools, NOT_KNOWN } from "./mcpFood";
 import { everybody, NOW, refusal, TODAY, type Family } from "./test.tasks";
 
 const [PARENT, CHILD] = ["user_parent", "user_child"];
@@ -135,6 +134,34 @@ describe("each tool for Food", () => {
     expect(await use(f, PARENT, "get_shopping_list")).toMatchObject({ toBuy: ["Plums"] });
   });
 
+  // Else the Agent says that it kept what nobody has.
+  it("does nothing with an argument that it does not know, and says so", async () => {
+    const f = await family();
+    const before = await everything(f);
+    const tries: [string, Record<string, unknown>][] = [
+      ["add_recipe", { name: "Pie", ingredients: ["1 apple"], instructions: ["Bake it."] }],
+      ["add_recipe", { name: "Pie", ingredients: ["1 apple"], source: "https://example.com/pie" }],
+      ["plan_meal", { date: TUE, food: "Tacos", slot: "lunch" }],
+      ["add_to_shopping_list", { items: [{ name: "Milk" }, { name: "Lemons", quantity: "2" }] }],
+      ["add_to_shopping_list", { items: [{ name: "Milk" }], constructor: "2" }],
+    ];
+    for (const [tool, args] of tries) expect([tool, await refusal(use(f, PARENT, tool, args))]).toEqual([tool, NOT_KNOWN]);
+    expect(await everything(f)).toBe(before);
+  });
+
+  it("knows a Recipe and an Item by the picture in its name", async () => {
+    const f = await family();
+    const [chili, beans] = ["\u{1F336}\uFE0F Chili", "\u2615\uFE0F Beans"];
+    const { recipeId } = await f.as.pat.mutation(api.recipes.add, { name: chili, ingredients: "2 onions" });
+    await f.as.pat.mutation(api.shopping.add, { name: beans });
+    const { recipes: found } = await use(f, PARENT, "find_recipes", { words: "chili" });
+    expect(await use(f, PARENT, "plan_meal", { date: TUE, food: found![0].name })).toMatchObject({ status: "done", note: expect.stringMatching(/Recipe of that name/) });
+    expect((await f.as.pat.query(api.meals.days, { first: TODAY })).meals[1]).toMatchObject({ recipeId });
+    const { toBuy } = (await use(f, PARENT, "get_shopping_list")) as { toBuy?: string[] };
+    expect(await use(f, PARENT, "add_to_shopping_list", { items: [{ name: toBuy!.find((name) => name.includes("Beans")) }] })).toMatchObject({ status: "unchanged" });
+    expect(await list(f)).toHaveLength(2);
+  });
+
   it("is refused to somebody who is no Member any more, or never was", async () => {
     const f = await family();
     for (const who of ["user_kim", "user_stranger"]) expect(await refusal(use(f, who, "get_shopping_list"))).toBe("This sign-in is no longer a Member of this Family");
@@ -158,10 +185,12 @@ describe("the Shopping List to an Agent", () => {
       for (let i = 0; i < 60; i++) await ctx.db.insert("shoppingItems", { name: `Thing ${i}`, words: `thing ${i}`, status: "got", listedAt: NOW - 100, gotAt: NOW - i, timesBought: 1, version: 1 });
       for (let i = 0; i < 40; i++) await ctx.db.insert("mealWishes", { memberId: f.ids.sam, kind: "words", words: `Pie ${i}` });
     });
-    const { toBuy, gotInTheLastDay } = await use(f, CHILD, "get_shopping_list");
+    const { toBuy, gotInTheLastDay, moreGot } = await use(f, CHILD, "get_shopping_list");
     expect(toBuy).toContain("Tea");
-    expect(gotInTheLastDay).toHaveLength(50);
-    expect((await use(f, CHILD, "get_meal_plan", { from: MON })).wishes).toHaveLength(30);
+    // It says what it leaves out, or an Agent says of that that nobody got it.
+    expect([(gotInTheLastDay as string[]).length, moreGot]).toEqual([50, "10 more, got before these. The app shows them."]);
+    const { wishes, moreWishes } = await use(f, CHILD, "get_meal_plan", { from: MON });
+    expect([(wishes as string[]).length, moreWishes]).toEqual([30, "10 more. The app shows them."]);
   });
 
   it("gets milk and two lemons, by whom, and with one line in the Activity", async () => {
@@ -383,7 +412,7 @@ describe("the Recipes to an Agent", () => {
     for (const level of ["suggest", "act"] as const) {
       const f = await family(level);
       const before = await everything(f);
-      for (const link of [{ link: "https://example.com/pie" }, { url: "https://example.com/pie" }]) expect(await refusal(use(f, PARENT, "add_recipe", { name: "Pie", ingredients: ["1 apple"], ...link }))).toBe(ONLY_A_MEMBER_LINKS);
+      for (const link of [{ link: "https://example.com/pie" }, { url: "https://example.com/pie" }]) expect(await refusal(use(f, PARENT, "add_recipe", { name: "Pie", ingredients: ["1 apple"], ...link }))).toBe(NOT_KNOWN);
       expect(await everything(f)).toBe(before);
     }
     const f = await family();

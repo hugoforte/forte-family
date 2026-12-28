@@ -9,6 +9,15 @@ export function parseArguments(json: string): Record<string, unknown> {
   return parsed as Record<string, unknown>;
 }
 
+type Schema = { properties?: Record<string, unknown>; items?: unknown };
+// Whether something in the arguments has a name that the tool's input schema has not.
+export function hasUnknown(schema: unknown, value: unknown): boolean {
+  const { properties, items } = (schema ?? {}) as Schema;
+  if (Array.isArray(value)) return value.some((one) => hasUnknown(items, one));
+  if (typeof value !== "object" || value === null || !properties) return false;
+  return Object.entries(value).some(([name, one]) => !Object.hasOwn(properties, name) || hasUnknown(properties[name], one));
+}
+
 // A calendar day such as 2026-12-24, as its number (repeat.ts). What was sent is not
 // repeated: it may be a word of the Family's.
 export function parseDay(raw: unknown, format: string): number {

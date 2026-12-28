@@ -7,7 +7,8 @@ import { internal } from "./_generated/api";
 import { agentFor, levelFor } from "./lib/access";
 import { ACCESS_LEVEL_NAMES, AREA_NAMES, AREAS, PROPOSAL_STATUS_NAMES, type Area } from "./lib/accessRules";
 import { AgentTokenError, AuthkitUnavailableError, authkitKeys, verifyAgentToken } from "./lib/agentToken";
-import { handleMcpMessage, type McpTool } from "./lib/mcp";
+import { DATA, handleMcpMessage, type McpTool } from "./lib/mcp";
+import { allSeen } from "./lib/seen";
 import { allMembers } from "./members";
 import { choresAndRewardsTools } from "./mcpChores";
 import { foodTools } from "./mcpFood";
@@ -74,6 +75,7 @@ export const members = internalQuery({
 export const myProposals = internalQuery({
   args: signIn,
   returns: v.object({
+    about: v.optional(v.string()),
     proposals: v.array(
       v.object({
         summary: v.string(),
@@ -92,18 +94,19 @@ export const myProposals = internalQuery({
       .withIndex("by_proposer", (q) => q.eq("proposerKind", "agent").eq("proposerId", agent.member._id))
       .order("desc")
       .take(MAX_PROPOSALS);
-    return {
-      // Not those in an Area a Parent has since turned Off.
-      proposals: proposals
-        .filter((p) => visible.includes(p.area))
-        .map((p) => ({
-          summary: p.summary,
-          area: AREA_NAMES[p.area],
-          status: PROPOSAL_STATUS_NAMES[p.status],
-          decidedBy: p.decidedByName,
-          proposedAt: new Date(p._creationTime).toISOString(),
-        })),
-    };
+    // Not those in an Area a Parent has since turned Off.
+    const shown = proposals.filter((p) => visible.includes(p.area));
+    return allSeen({
+      // A summary names what somebody else typed too: "Tacos and not Stew".
+      ...(shown.length > 0 && { about: DATA }),
+      proposals: shown.map((p) => ({
+        summary: p.summary,
+        area: AREA_NAMES[p.area],
+        status: PROPOSAL_STATUS_NAMES[p.status],
+        decidedBy: p.decidedByName,
+        proposedAt: new Date(p._creationTime).toISOString(),
+      })),
+    });
   },
 });
 
