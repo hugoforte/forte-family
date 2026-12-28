@@ -1,7 +1,7 @@
 import { Component, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { ConvexError } from "convex/values";
-import { userMessage } from "../lib/errors";
+import { userMessage, whatFailed } from "../lib/errors";
 
 // The time, read again every minute and whenever the tab comes back into
 // view, so a tab left open for days shows a notice once it is due. Read again
@@ -131,7 +131,7 @@ export class PagePart extends Component<{ what: string; failed: (message: ReactN
   }
 
   componentDidCatch(error: unknown) {
-    if (!(error instanceof ConvexError)) console.error(`${this.props.what} could not load:`, error);
+    if (!(error instanceof ConvexError)) console.error(`${this.props.what} could not load: ${whatFailed(error)}`);
   }
 
   render() {
@@ -152,7 +152,7 @@ export class ShowNothingOnError extends Component<{ what: string; children: Reac
   }
 
   componentDidCatch(error: unknown) {
-    console.error(`The ${this.props.what} could not load:`, error);
+    console.error(`The ${this.props.what} could not load: ${whatFailed(error)}`);
   }
 
   render() {
