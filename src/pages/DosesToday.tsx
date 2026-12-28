@@ -8,7 +8,6 @@ import { Icon } from "../design/Icon";
 import { useNow } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { atText, byDay, canChange, canUndo, correctionsOf, dueText, isJustNow, lastWord, sinceText, standingOf, statusWord, whoText, type AsNeeded, type DueDose, type Mark } from "../lib/medications";
-import { confirmHere } from "../lib/signedOut";
 import { agoText, formatDay, startOfDay } from "../lib/time";
 import { useChangeOf } from "./doseChanges";
 import { useOpenMedication } from "./openMedication";
@@ -208,7 +207,7 @@ export function usePress(dose: string, isSameDay: () => boolean, stands: string,
       setProblem("The list changed just as you tapped, so that tap did not count. Look at it, then tap again.");
       return;
     }
-    if (ask !== undefined && !(confirmHere(ask) && isSameDay())) return;
+    if (ask !== undefined && !(window.confirm(ask) && isSameDay())) return;
     setProblem(null);
     setAlready(false);
     const change = { undoes: undoes && markName(undoes) };

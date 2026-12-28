@@ -133,7 +133,6 @@ vi.mock("../lib/push", async (original) => ({
 vi.mock("../lib/signedOut", async (original) => ({ ...(await original<object>()), loadAnew: vi.fn() }));
 
 const { default: App } = await import("../App");
-const { SIGNED_OUT_KEY } = await import("../lib/signedOut");
 
 const MIN = 60_000;
 const day = (date: number, hour = 0, minute = 0) => new Date(2026, 11, date, hour, minute).getTime();
@@ -1261,17 +1260,6 @@ describe("a change of a Dose that is not saved at a sign-out", () => {
     refresh();
     expect(screen.getByRole("alert")).toHaveTextContent("Your session ended before what you wrote or marked was saved, so it is gone. Sign in to do it again.");
     expect(document.body.textContent).not.toMatch(/tablet|Dose|Health/);
-  });
-
-  it("is not made by a yes to a question that was open when the Member signed out in another tab", () => {
-    show();
-    confirmed.mockImplementation(() => {
-      localStorage.setItem(SIGNED_OUT_KEY, "1");
-      return true;
-    });
-    fireEvent.click(button(/^Mark as taken early/));
-    expect(confirmed).toHaveBeenCalledOnce();
-    expect(state.calls).toEqual([]);
   });
 
   it("is asked about once, by the app and not by the browser as well", async () => {

@@ -79,13 +79,11 @@ export function useSignedOutSince(): boolean {
   return useSyncExternalStore(subscribe, () => signedOut);
 }
 
-// window.confirm, for a change that must not be made in the name of a Member
-// who is gone. The page hears nothing while the browser's question is open, and
-// whoever is next may be the one who answers it.
-export function confirmHere(question: string): boolean {
-  const isYes = window.confirm(question);
+// The same for this moment, also before the page heard of it (pageClient.ts). In
+// doubt they are here: a page whose device does not let it look goes on.
+export function isMemberGone(): boolean {
   const last = lastSignOut();
-  return isYes && !signedOut && (last === undefined || last === atLoad);
+  return signedOut || (last !== undefined && last !== atLoad);
 }
 
 // From here on this page is left without the browser asking: the app asked
