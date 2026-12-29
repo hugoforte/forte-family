@@ -1019,7 +1019,7 @@
   /* Paper is the page. */
   @media print {
     html { background: none !important; }
-    .tabbar, .skip-link { display: none; }
+    .tabbar, .skip-link, .cook-jump { display: none; }
     .week-moves, .week-today { display: none; }
     .day, .ev { break-inside: avoid; }
     .ev-title { display: block; }
