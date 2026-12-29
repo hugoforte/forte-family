@@ -108,7 +108,7 @@ const START = {
   isBefore: false,
   // A change waits for this, when a test sets it.
   answer: null as Promise<void> | null,
-  connection: { isWebSocketConnected: true, connectionRetries: 0 },
+  connection: { isWebSocketConnected: true, connectionRetries: 0 } as { isWebSocketConnected: boolean; connectionRetries: number; hasInflightRequests?: boolean },
   // The changes that a page shows before they are answered.
   ahead: [] as { shows: Shows; args: Asked }[],
 };

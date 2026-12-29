@@ -10,11 +10,9 @@ const TICK = 5_000;
 // share was stopped, so it shows nothing of it until it could ask again. What is
 // in here asks anew each time it comes back (useAsked).
 export function WhileConnected({ children }: { children: ReactNode }) {
-  const isLost = useIsLost();
-  // The device often knows long before the connection is given up.
-  const hasNetwork = useSyncExternalStore(onNetwork, () => navigator.onLine);
+  const isOffline = useIsOffline();
   const woke = useWoke();
-  if (!hasNetwork || isLost) {
+  if (isOffline) {
     return (
       <p role="status" className="form-msg status-msg lost-msg">
         No connection. What others share with you is shown again once there is one.
@@ -22,6 +20,14 @@ export function WhileConnected({ children }: { children: ReactNode }) {
     );
   }
   return <Fragment key={woke}>{children}</Fragment>;
+}
+
+// Whether there is no connection, as far as the page or the device knows: the device often
+// knows long before the connection is given up.
+export function useIsOffline(): boolean {
+  const isLost = useIsLost();
+  const hasNetwork = useSyncExternalStore(onNetwork, () => navigator.onLine);
+  return isLost || !hasNetwork;
 }
 
 // A number for the queries in there. Convex's client gives a query that it was

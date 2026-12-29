@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { useConvexConnectionState } from "convex/react";
+import { useIsOffline } from "../design/WhileConnected";
 import { saysToLoadAgain } from "../lib/errors";
 import { loadAnew } from "../lib/signedOut";
 import { useUnsavedForms } from "./openForms";
@@ -8,9 +11,23 @@ export const LoadAgain = ({ said }: { said: string | null }) => (saysToLoadAgain
 
 export function LoadAgainButton() {
   const { unsaved, what } = useUnsavedForms();
+  const { hasInflightRequests } = useConvexConnectionState();
+  const isOffline = useIsOffline();
+  const [isPressed, setPressed] = useState(false);
+  const lost = unsaved ? what : hasInflightRequests ? "Something is still on its way, and may not be saved." : null;
+
+  function press() {
+    setPressed(true);
+    // Nothing of the app is kept on the device, so it would leave an empty page.
+    if (isOffline) return;
+    if (lost === null || window.confirm(`Load the page again? ${lost}`)) loadAnew();
+  }
   return (
-    <button type="button" onClick={() => (!unsaved || window.confirm(`Load the page again? ${what}`)) && loadAnew()} className="btn btn-secondary btn-inline shrink-0">
-      Load the page again
-    </button>
+    <>
+      <button type="button" onClick={press} className="btn btn-secondary btn-inline shrink-0">
+        Load the page again
+      </button>
+      {isPressed && isOffline && <p role="status" className="form-msg status-msg lost-msg">No connection. The page can be loaded again once there is one.</p>}
+    </>
   );
 }

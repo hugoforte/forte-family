@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { SaveProblem } from "../design/changedSince";
 import { saysToLoadAgain } from "../lib/errors";
-import { backend, dana, startBackend, task } from "../test/taskBackend";
+import { backend, dana, refresh, startBackend, task } from "../test/taskBackend";
 
 const loadAnew = vi.hoisted(() => vi.fn());
 vi.mock("convex/react", async () => (await import("../test/taskBackend")).convexReact);
@@ -24,6 +24,12 @@ function show(at: string) {
   const router = createMemoryRouter([{ path: "*", element: <App /> }], { initialEntries: [at] });
   render(<RouterProvider router={router} />);
   return router;
+}
+
+// What the device says of its network.
+function network(is: boolean) {
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(is);
+  act(() => void window.dispatchEvent(new Event(is ? "online" : "offline")));
 }
 
 let [answer, asked]: [boolean, string[]] = [true, []];
@@ -72,6 +78,43 @@ describe("a refusal that says to load the page again", () => {
     await press("Delete");
     await press(NAME);
     expect(loadAnew).toHaveBeenCalledOnce();
+  });
+
+  it("loads nothing without a connection, when the page would not come back, and says so until there is one", async () => {
+    show("/tasks/task/bins");
+    backend.failure = new ConvexError(OLD);
+    await press("Delete");
+    asked = [];
+    const said = () => screen.queryByText("No connection. The page can be loaded again once there is one.");
+    const change = (to: Partial<typeof backend.connection>) => {
+      backend.connection = { ...backend.connection, ...to };
+      refresh();
+    };
+    for (const [goes, comes] of [
+      [() => change({ isWebSocketConnected: false, connectionRetries: 1 }), () => change({ isWebSocketConnected: true })],
+      [() => network(false), () => network(true)],
+    ]) {
+      goes();
+      await press(NAME);
+      expect(said()).toBeInTheDocument();
+      expect([asked, loadAnew.mock.calls]).toEqual([[], []]);
+      comes();
+      expect(said()).toBeNull();
+    }
+    await press(NAME);
+    expect(loadAnew).toHaveBeenCalledOnce();
+  });
+
+  it("asks also about what is on its way and no form knows of", async () => {
+    show("/tasks/task/bins");
+    backend.failure = new ConvexError(OLD);
+    await press("Delete");
+    backend.connection = { ...backend.connection, hasInflightRequests: true };
+    refresh();
+    [answer, asked] = [false, []];
+    await press(NAME);
+    expect(asked).toEqual(["Load the page again? Something is still on its way, and may not be saved."]);
+    expect(loadAnew).not.toHaveBeenCalled();
   });
 
   it("has no button when it says something else", async () => {
