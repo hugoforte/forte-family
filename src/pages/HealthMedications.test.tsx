@@ -709,6 +709,28 @@ describe("the list of Medications", () => {
     expect(button("Theo")).toBeEnabled();
   });
 
+  it("says one thing at a time also when a delete is done while a form is open", async () => {
+    for (const isSaved of [true, false]) {
+      let go = () => {};
+      state.answer = new Promise((resolve) => (go = resolve));
+      state.medications.dana = [medication("old", "Pink syrup", {}, { stoppedAt: day(17) })];
+      state.result = { status: "applied" };
+      show();
+      fireEvent.click(button("Delete Pink syrup"));
+      fireEvent.click(button("Add a Medication"));
+      await act(async () => go());
+      state.answer = null;
+      if (isSaved) {
+        type("Name", "White tablet");
+        type("Time 1", "08:00");
+      }
+      fireEvent.click(button(isSaved ? "Add" : "Cancel"));
+      await said(isSaved ? "Medication added." : "Medication deleted.");
+      expect(screen.queryAllByText(/^Medication (added|deleted)\.$/)).toHaveLength(1);
+      cleanup();
+    }
+  });
+
   it("adds a stopped one again as a new one, with what it had", async () => {
     state.medications.dana = [medication("old", "Pink syrup", { amount: "5 ml", times: [495], days: [1, 5] }, { stoppedAt: day(17) })];
     state.result = { status: "applied" };

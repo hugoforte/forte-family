@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -44,6 +44,7 @@ export function HealthMedications({ viewer }: { viewer: Doc<"members"> }) {
           notify={notify}
           clear={clear}
           during={during}
+          isHidden={medication.form !== null}
           onOpen={(opened) => {
             clear();
             medication.open(person._id, opened);
@@ -65,6 +66,7 @@ function Lists({
   notify: sayAtTop,
   clear,
   during,
+  isHidden,
   onOpen,
   onAddAgain,
 }: {
@@ -74,6 +76,8 @@ function Lists({
   notify: Notify;
   clear: () => void;
   during: During;
+  // While a form is open.
+  isHidden: boolean;
   onOpen: (medication: Medication | null) => void;
   onAddAgain: (stopped: Medication) => void;
 }) {
@@ -87,7 +91,14 @@ function Lists({
     clearHere();
     sayAtTop(message);
   };
+  // The delete may be done after a form was opened: what comes of that form then takes the
+  // place of these words, which it does at the top.
+  const hidden = useRef(isHidden);
+  useLayoutEffect(() => {
+    hidden.current = isHidden;
+  }, [isHidden]);
   const sayDeleted = (message: string, at: number) => {
+    if (hidden.current) return sayAtTop(message);
     clear();
     say({ list: "Stopped", at }, message);
   };
