@@ -130,6 +130,12 @@ describe.each([
     if (list !== "programs:get") expect(field(label)).toHaveValue("Something new");
   });
 
+  it("says the reason when it is refused, and does not go without a word", () => {
+    show(at);
+    answer(list, new ConvexError("No Access to this"));
+    expect(alerts()).toEqual(["No Access to this"]);
+  });
+
   it("asks for that of another Member at once, when that one is chosen", () => {
     backend.answers[list] = FAILED;
     show(at);

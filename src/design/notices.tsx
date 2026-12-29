@@ -125,8 +125,9 @@ function PageFailed({ error, isApp, isAgain, onAgain }: { error: unknown; isApp:
 // One part of a page that is about several Areas. A part the backend refuses,
 // as it does with a ConvexError for an Area a Parent turned Off for this
 // Member, is left out. One that fails says so, and the rest of the page stays.
-// `again` shows the part anew, so that it asks once more.
-export class PagePart extends Component<{ what: string; failed: (message: ReactNode, again: () => void) => ReactNode; children: ReactNode }, { error: unknown }> {
+// `again` shows the part anew, so that it asks once more. With `closesPage` the part is of
+// the page's own Area: what refuses it closes the page, which says the reason.
+export class PagePart extends Component<{ what: string; failed: (message: ReactNode, again: () => void) => ReactNode; closesPage?: boolean; children: ReactNode }, { error: unknown }> {
   state: { error: unknown } = { error: null };
 
   static getDerivedStateFromError(error: unknown) {
@@ -140,7 +141,10 @@ export class PagePart extends Component<{ what: string; failed: (message: ReactN
   render() {
     const { error } = this.state;
     if (!error) return this.props.children;
-    if (error instanceof ConvexError) return null;
+    if (error instanceof ConvexError) {
+      if (this.props.closesPage) throw error;
+      return null;
+    }
     return this.props.failed(<p role="alert" className="refusal">{this.props.what} could not load.</p>, () => this.setState({ error: null }));
   }
 }

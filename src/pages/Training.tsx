@@ -118,7 +118,7 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
           )}
 
           {!logging && (
-            <PagePart key={memberId ?? viewer._id} what="The Program" failed={orAgain}>
+            <PagePart key={memberId ?? viewer._id} what="The Program" failed={orAgain} closesPage>
               <ProgramCard
                 memberId={memberId ?? viewer._id}
                 own={(memberId ?? viewer._id) === viewer._id}
@@ -169,7 +169,7 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
 
           <div className="section gap-3">
             <h2>History</h2>
-            <PagePart key={whose} what="The History" failed={orAgain}>
+            <PagePart key={whose} what="The History" failed={orAgain} closesPage>
               <History listed={listed} memberId={memberId} viewer={viewer} catalog={catalog.exercises} unit={unit} outcome={outcome} isBusy={isBusy} say={say} run={run} />
             </PagePart>
           </div>

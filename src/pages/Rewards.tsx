@@ -386,7 +386,7 @@ function PointsHistory({ viewer, kids }: { viewer: Doc<"members">; kids: Kid[] }
           </select>
         </label>
       )}
-      <PagePart key={memberId} what="The Points history" failed={orAgain}>
+      <PagePart key={memberId} what="The Points history" failed={orAgain} closesPage>
         <PointsOf memberId={memberId} />
       </PagePart>
     </div>
