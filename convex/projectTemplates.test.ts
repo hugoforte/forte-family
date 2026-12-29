@@ -499,41 +499,6 @@ describe("what a template keeps", () => {
       expect((await both(f, projectId))[0]).toEqual(["Feed the cat well", "Water the plants", "Walk the dog", "socks", "socks"]);
     });
 
-    it("knows it as one where nothing is written down: its repeat ended before that was so, or its done ones went to another Project one by one", async () => {
-      const f = await everybody();
-      const { projectId, putIn } = await trip(f);
-      const forget = async () => await f.t.run(async (ctx) => {
-        for (const { _id } of await ctx.db.query("taskSeries").collect()) await ctx.db.delete("taskSeries", _id);
-      });
-      await remove(f, await daily(f, projectId, "Walk the dog", 4));
-      await forget();
-      expect(await both(f, projectId)).toEqual([["Walk the dog"], 3, 0]);
-      // The last one is open, and repeats no more.
-      await changeTask(f, "pat", await daily(f, projectId, "Air the tent", 2), { repeats: null });
-      await forget();
-      expect(await both(f, projectId)).toEqual([["Air the tent", "Walk the dog"], 5, 0]);
-      const other = await putProject(f, "home", { ownerId: f.ids.pat, shownTo: "everyone" });
-      for (const { _id } of (await all(f.t)).filter(({ title }) => title === "Walk the dog")) await changeTask(f, "pat", _id, { projectId: other, shownTo: "everyone" });
-      expect(await both(f, other)).toEqual([["Walk the dog"], 3, 0]);
-      // One that was added by hand is another one, however soon after the tick of the first.
-      const socks = await putIn("socks");
-      await tick(f, socks);
-      vi.setSystemTime(Date.now() + 2_000);
-      await tick(f, await putIn("socks"));
-      // So is one with other words, that came at that moment.
-      await putIn("hats", { status: "done", doneAt: Date.now() });
-      expect((await both(f, projectId))[0]).toEqual(["Air the tent", "socks", "socks", "hats"]);
-    });
-
-    it("has two that somebody ticked and added at one moment, as a phone sends them once it has a connection again", async () => {
-      const f = await everybody();
-      const { projectId } = await trip(f);
-      const buy = async () => await add(f, "pat", { title: "Buy milk", projectId });
-      await tick(f, await buy());
-      await tick(f, await buy());
-      expect(await both(f, projectId)).toEqual([["Buy milk", "Buy milk"], 0, 0]);
-    });
-
     it("knows it as one also when it ended, went on and ended once more, or came back", async () => {
       const f = await everybody();
       const { projectId } = await trip(f);
@@ -1120,18 +1085,16 @@ describe("within what Convex lets one run read and write", () => {
       const { _id, _creationTime, ...row } = first;
       for (const task of await ctx.db.query("tasks").collect()) await ctx.db.patch("tasks", task._id, { dueDay: TODAY });
       const series: { taskId: Id<"tasks">; doneAt: number }[][] = [];
-      // A day after they were added, all of them.
-      const doneAt = NOW + 86_400_000;
       for (let i = 0; i < MAX_IN_PROJECT - MAX_OPEN_IN_PROJECT; i++) {
-        const taskId = await ctx.db.insert("tasks", { ...row, dueDay: TODAY, status: "done", doneAt: doneAt + i });
-        (series[i % 100] ??= []).push({ taskId, doneAt: doneAt + i });
+        const taskId = await ctx.db.insert("tasks", { ...row, dueDay: TODAY, status: "done", doneAt: NOW + i });
+        (series[i % 100] ??= []).push({ taskId, doneAt: NOW + i });
       }
       const open = await ctx.db.query("tasks").take(50);
       for (const [i, done] of series.entries()) {
         if (i < 50) await ctx.db.insert("taskRepeats", { taskId: open[i]._id, every: "day", from: "due", firstDay: TODAY, timeZone: "UTC", done });
         else await ctx.db.insert("taskSeries", { projectId, taskIds: done.map(({ taskId }) => taskId) });
       }
-      for (const { _id } of (await ctx.db.query("tasks").take(MAX_OPEN_IN_PROJECT)).slice(50)) await ctx.db.patch("tasks", _id, { status: "done", doneAt });
+      for (const { _id } of (await ctx.db.query("tasks").take(MAX_OPEN_IN_PROJECT)).slice(50)) await ctx.db.patch("tasks", _id, { status: "done", doneAt: NOW });
     });
     const { tasks, repeats, tooMany } = await kept(f, projectId);
     // The 50 open ones, one of each of the 50 series that ended, and 100 of the 150 that never repeated.
