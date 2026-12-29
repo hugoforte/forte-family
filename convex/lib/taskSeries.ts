@@ -29,10 +29,13 @@ export async function forgetSeries(ctx: MutationCtx, projectId: Id<"projects">):
 // A Task that repeats is added in the change that ticks the one before it, so that tick
 // and its beginning are the same moment. This tells the series of which nothing is written
 // down: its repeat ended before these rows were there, or its done ones went to another
-// Project one by one. Nobody ticks a Task and adds one with the same words that fast.
+// Project one by one. Nobody ticks a Task and adds one with the same words that fast, but a
+// phone that had no connection sends both at once: so only those with a day count, as each
+// one that repeats has. One twice in a template is seen there, and one that is missing is not.
 const SAME_MOMENT_MS = 1000;
-type Timed = { _id: Id<"tasks">; _creationTime: number; title: string; doneAt?: number };
-export function addedAtATick(tasks: readonly Timed[]): Id<"tasks">[][] {
+type Timed = { _id: Id<"tasks">; _creationTime: number; title: string; dueDay?: number; doneAt?: number };
+export function addedAtATick(all: readonly Timed[]): Id<"tasks">[][] {
+  const tasks = all.filter(({ dueDay }) => dueDay !== undefined);
   // A Project can hold thousands, so none is compared with every other.
   const keyOf = (title: string, at: number) => `${Math.floor(at / SAME_MOMENT_MS)} ${title}`;
   const ticked = new Map(tasks.flatMap((task) => (task.doneAt === undefined ? [] : [[keyOf(task.title, task.doneAt), { ...task, doneAt: task.doneAt }]])));

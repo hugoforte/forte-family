@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { addedAtATick } from "./taskSeries";
 
 type Timed = Parameters<typeof addedAtATick>[0][number];
-const row = (id: string, added: number, doneAt?: number, title = "Walk the dog") => ({ _id: id, _creationTime: added, title, doneAt }) as unknown as Timed;
+const row = (id: string, added: number, doneAt?: number, title = "Walk the dog", dueDay: number | undefined = 1) => ({ _id: id, _creationTime: added, title, dueDay, doneAt }) as unknown as Timed;
 
 describe("the Tasks that were added when the one before was ticked", () => {
   it("are one series, in whatever order they come, also where a second begins between the two", () => {

@@ -525,6 +525,15 @@ describe("what a template keeps", () => {
       expect((await both(f, projectId))[0]).toEqual(["Air the tent", "socks", "socks", "hats"]);
     });
 
+    it("has two that somebody ticked and added at one moment, as a phone sends them once it has a connection again", async () => {
+      const f = await everybody();
+      const { projectId } = await trip(f);
+      const buy = async () => await add(f, "pat", { title: "Buy milk", projectId });
+      await tick(f, await buy());
+      await tick(f, await buy());
+      expect(await both(f, projectId)).toEqual([["Buy milk", "Buy milk"], 0, 0]);
+    });
+
     it("knows it as one also when it ended, went on and ended once more, or came back", async () => {
       const f = await everybody();
       const { projectId } = await trip(f);
