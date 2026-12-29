@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import { useQueries, type RequestForQueries } from "convex/react";
 import { getFunctionName, type FunctionArgs, type FunctionReference, type FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
+import { whatFailed } from "../lib/errors";
 
 // Says that something shown is old, until what it hands back is called.
 const SayOld = createContext<() => () => void>(() => () => {});
@@ -21,6 +22,10 @@ export function useLastAnswer<Q extends FunctionReference<"query">>(query: Q, ar
   const isOld = answer instanceof Error && kept !== undefined;
   const sayOld = useContext(SayOld);
   useEffect(() => (isOld ? sayOld() : undefined), [isOld, sayOld]);
+  // No boundary catches it, and none logs it.
+  useEffect(() => {
+    if (isOld) console.error(`${getFunctionName(query)} could not load anew: ${whatFailed(answer)}`);
+  }, [isOld]);
 
   if (answer instanceof Error && !kept) throw answer;
   return answer instanceof Error ? kept?.answer : answer;
@@ -40,7 +45,7 @@ export function OldState({ children }: { children: ReactNode }) {
     <SayOld value={sayOld}>
       {old > 0 && (
         <p role="alert" className="form-msg alert-msg">
-          The newest state could not load, so what is shown here may be old. Anything you wrote is still here.
+          The newest state could not load, so what is shown here may be old.
         </p>
       )}
       {children}

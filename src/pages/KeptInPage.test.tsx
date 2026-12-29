@@ -11,7 +11,7 @@ vi.mock("convex/react", async () => (await import("../test/taskBackend")).convex
 vi.mock("@workos-inc/authkit-react", () => ({ useAuth: () => ({ user: null, signOut: () => {} }) }));
 
 const NOW = Date.UTC(2026, 11, 26, 15);
-const OLD = "The newest state could not load, so what is shown here may be old. Anything you wrote is still here.";
+const OLD = "The newest state could not load, so what is shown here may be old.";
 const FAILED = new Error("Server Error");
 
 const theo = { memberId: "theo", name: "Theo Marlowe", points: 12 };
@@ -138,6 +138,17 @@ describe.each([
     type(at === "/training" ? "Whose Workouts" : "Child", "mia");
     expect(alerts()).toEqual([]);
   });
+});
+
+it("promises nothing about what is typed when a form went with a list of its own", () => {
+  show("/training");
+  fireEvent.click(screen.getByRole("button", { name: /^Edit/ }));
+  type("Workout", "Legs");
+  answer("exercises:catalog", FAILED);
+  answer("workouts:list", FAILED);
+  expect(screen.queryByLabelText("Workout", { selector: "input" })).not.toBeInTheDocument();
+  expect(alerts()).toEqual([OLD, "The History could not load."]);
+  expect(alerts().join()).not.toMatch(/wrote/);
 });
 
 it("keeps the weights typed to start a Program while the Program fails", () => {

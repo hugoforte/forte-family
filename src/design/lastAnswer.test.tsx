@@ -50,10 +50,12 @@ it("never gives the last answer to another question", () => {
   expect(() => rerender(page("mia"))).toThrow("Server Error");
 });
 
-it("says once that something is old, until none is", () => {
+it("says once that something is old, until none is, and leaves a line of it in the log", () => {
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
   const { rerender } = render(page("theo", "mia"));
   Object.assign(answers, { theo: FAILED, mia: FAILED });
   rerender(page("theo", "mia"));
+  expect(logged.mock.calls).toEqual([["chores:pointsHistory could not load anew: Error"], ["chores:pointsHistory could not load anew: Error"]]);
   expect(screen.getAllByRole("alert")).toHaveLength(1);
   expect(screen.getByText("12 Points")).toBeInTheDocument();
   answers.theo = "13 Points";
