@@ -89,6 +89,14 @@ for (const who of ["parent", "child"] as const) {
       await page.getByRole("link", { name: /^Red lentil soup/ }).tap();
       await expect(page.getByRole("heading", { level: 2, name: "Steps" })).toBeVisible();
       await expectPage(page, "Red lentil soup");
+      // From the Ingredients to the steps and back, by the two buttons over the tabs.
+      for (const part of ["Steps", "Ingredients", "Steps"]) {
+        await page.getByRole("group", { name: "Go to" }).getByRole("button", { name: part }).tap();
+        const start = page.getByRole("heading", { level: 2, name: part });
+        await expect(start).toBeFocused();
+        await expect(start).toBeInViewport({ ratio: 1 });
+        await expect(page.getByRole("list", { name: part, exact: true }).getByRole("listitem").first()).toBeInViewport({ ratio: 1 });
+      }
       await page.getByRole("link", { name: "Put it on the Shopping List" }).tap();
       await expect(page.getByRole("button", { name: /^Put \d+ Items on the list$/ })).toBeVisible();
       await expectPage(page, "What is at home?");
