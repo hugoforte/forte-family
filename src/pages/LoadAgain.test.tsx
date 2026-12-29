@@ -147,4 +147,6 @@ it("knows each sentence of the backend that says so", () => {
   expect(sentences.filter((sentence) => !saysToLoadAgain(sentence))).toEqual([]);
   expect(saysToLoadAgain("This Project is finished. Open it again first")).toBe(false);
   expect(saysToLoadAgain(null)).toBe(false);
+  // An Item can have any name.
+  expect(saysToLoadAgain("Save or cancel what you wrote about “Load the page again” first.")).toBe(false);
 });

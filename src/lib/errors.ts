@@ -9,8 +9,9 @@ export function userMessage(err: unknown): string {
   return "Something went wrong. Try again.";
 }
 
-// Whether it is the backend's word to a page that is older than an update.
-export const saysToLoadAgain = (said: string | null): boolean => /load the page again|close the app(,| and) open it again|close it and open it again/i.test(said ?? "");
+// Whether it is the backend's word to a page that is older than an update. What stands in “”
+// is a name that somebody typed.
+export const saysToLoadAgain = (said: string | null): boolean => /load the page again|close the app(,| and) open it again|close it and open it again/i.test((said ?? "").replace(/“[^”]*”/g, ""));
 
 const OF_THE_BACKEND = /^\[CONVEX [^\]]*\] \[Request ID: \w+\] Server Error/;
 
