@@ -45,9 +45,9 @@ function show(at = "/notes", viewer = dana) {
   return router;
 }
 
-const sizes = note("sizes", "Sizes", { text: "Shoes:\nTheo 36\nMia 31\n\n1. Coats run small", ownerId: "kim" });
+const sizes = () => note("sizes", "Sizes", { text: "Shoes:\nTheo 36\nMia 31\n\n1. Coats run small", ownerId: "kim" });
 const family = () => [
-  sizes,
+  sizes(),
   note("bus", "Bus to town", { text: "Line 250" }),
   note("leak", "Leak", { shownTo: "parents", ownerId: "kim" }),
   note("gifts", "Gifts for Mia", { shownTo: "owner" }),
@@ -61,6 +61,8 @@ let logged: ReturnType<typeof vi.spyOn>;
 let answer: boolean;
 let asked: string[];
 beforeEach(() => {
+  // Noon on this device: two hours before is the same day.
+  vi.useFakeTimers({ now: new Date(2026, 11, 26, 12), toFake: ["Date"] });
   logged = vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(window, "scrollTo").mockImplementation(() => {});
   [answer, asked] = [true, []];
@@ -73,6 +75,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -154,7 +157,7 @@ describe("the list", () => {
   });
 
   it("does not tell by a search field that the closed part has many, and has one inside of it", async () => {
-    const few = [sizes, note("bus", "Bus to town", { text: "Line 250" })];
+    const few = [sizes(), note("bus", "Bus to town", { text: "Line 250" })];
     startNotes(few);
     show();
     const without = page();
