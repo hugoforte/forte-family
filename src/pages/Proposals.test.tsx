@@ -389,6 +389,13 @@ describe("a Proposal about a Child's Health", () => {
     logged.mockRestore();
   });
 
+  it("has the button that loads the page again when this app does not know the record yet", () => {
+    state.proposed = { a: new ConvexError("This is about a Medication. Close the app and open it again to see it.") };
+    render(<Proposals viewer={parent} />);
+    see();
+    expect(within(record()).getByRole("button", { name: "Load the page again" })).toBeInTheDocument();
+  });
+
   it("takes Approve away when the record changes under the Parent's eyes", () => {
     const { rerender } = render(<Proposals viewer={parent} />);
     see();

@@ -17,6 +17,7 @@ import { countText } from "../lib/reportValues";
 import { CANNOT_UNSEE, namesText } from "../lib/sharing";
 import { DocumentText } from "./DocumentText";
 import { FileView, useKeptFile } from "./FileView";
+import { LoadAgain } from "./LoadAgain";
 import { MedicationText } from "./MedicationText";
 import { ValuesChange } from "./ReportValueText";
 import { GoesAlong, SeenText } from "./SeenText";
@@ -94,7 +95,10 @@ export function HealthProposal({
           ) : change === null ? (
             <p className="meta">The record changed or went since. This can only be declined.</p>
           ) : change instanceof Error ? (
-            <p role="alert" className="refusal">{change instanceof ConvexError ? userMessage(change) : "The record could not load."}</p>
+            <>
+              <p role="alert" className="refusal">{change instanceof ConvexError ? userMessage(change) : "The record could not load."}</p>
+              <LoadAgain said={userMessage(change)} />
+            </>
           ) : isAbout("visit", kind) ? (
             <VisitChange {...(change as OfVisit)} />
           ) : isAbout("medication", kind) ? (

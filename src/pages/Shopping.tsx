@@ -22,6 +22,7 @@ import { BoughtOften } from "./BoughtOften";
 import { useHasMoved } from "./hasMoved";
 import { ItemForm } from "./ItemForm";
 import { NEW, usePlaces } from "./itemPlaces";
+import { LoadAgain } from "./LoadAgain";
 import { useOpenItem } from "./openItem";
 import { ScreenOn } from "./ScreenOn";
 import { SHOPPING_PASTE_PATH, useShoppingChanges, withoutTicked, type AnyItem, type Held, type NewItem, type OpenItem, type ShoppingList } from "./shoppingChanges";
@@ -67,6 +68,7 @@ function Said() {
     <>
       <NoConnection saving={(isSending || form?.saving === true) && "No connection. What you did is sent as soon as there is one: keep this page open."} />
       {problem && <p role="alert" className="form-msg alert-msg">{problem}</p>}
+      <LoadAgain said={problem} />
       <p role="status" className={news ? "form-msg status-msg" : "sr-only"}>{news}</p>
     </>
   );

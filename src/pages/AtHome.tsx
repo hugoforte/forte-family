@@ -11,6 +11,7 @@ import { withAmounts } from "../lib/itemLines";
 import { choose } from "../lib/pastedLines";
 import { thingsOf, withoutComma, type Source, type Thing } from "../lib/recipeLines";
 import { Arrived } from "./Arrived";
+import { LoadAgain } from "./LoadAgain";
 import { SubmitButton } from "./openForm";
 import { isAtHome, useRecipePages, wasAtHome } from "./openRecipe";
 import { askedOf, itemsText, useShoppingChanges, withoutTicked, type ShoppingList } from "./shoppingChanges";
@@ -53,6 +54,7 @@ function Content({ from, children }: { from: string; children: ReactNode }) {
           {problem}
         </p>
       )}
+      <LoadAgain said={problem} />
       <PageMessage message={news} takesFocus />
       <Arrived from={from} />
     </>

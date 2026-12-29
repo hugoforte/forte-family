@@ -4,6 +4,7 @@ import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { END, IMPROVE, LOOK_BACK, WEEK } from "../../convex/lib/familyMeetingRules";
+import { NO_SUCH_PART } from "../../convex/lib/meetingParts";
 import type { StoredAction, StoredMeeting } from "../test/heldMeeting";
 import { agenda, holdLine, set, startAgenda, stored } from "../test/meetingBackend";
 import { dana, kim, mia, theo } from "../test/taskBackend";
@@ -390,6 +391,9 @@ describe("what a Parent chooses", () => {
     await tick("Chores and Rewards");
     expect(screen.getByRole("alert")).toHaveTextContent("Only a Parent chooses");
     expect(box("Chores and Rewards").checked).toBe(true);
+    set({ failure: new ConvexError(NO_SUCH_PART) });
+    await tick("Chores and Rewards");
+    expect(screen.getByRole("button", { name: "Load the page again" })).toBeInTheDocument();
   });
 
   it("is not for a Child, who is asked nothing", () => {

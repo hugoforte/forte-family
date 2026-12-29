@@ -8,6 +8,7 @@ import { ShowErrorMessage } from "../design/notices";
 import { splitAmount, withAmounts } from "../lib/itemLines";
 import { choose, readLines, type Line } from "../lib/pastedLines";
 import { Arrived } from "./Arrived";
+import { LoadAgain } from "./LoadAgain";
 import { SubmitButton } from "./openForm";
 import { linesText, Some, takenText } from "./pastedText";
 import { askedOf, itemsText, SHOPPING_PASTE_PATH, useShoppingChanges, withoutTicked, type ShoppingList } from "./shoppingChanges";
@@ -35,6 +36,7 @@ function Content() {
     <>
       <NoConnection saving={isSending && "No connection. Your list goes on the Shopping List as soon as there is one: keep this page open."} />
       {problem && <p role="alert" className="form-msg alert-msg">{problem}</p>}
+      <LoadAgain said={problem} />
       <PageMessage message={news} takesFocus />
       <Arrived from={SHOPPING_PASTE_PATH} />
       {list && !list.mayTick ? <p className="meta">Only a Member with Act in Food brings in a list.</p> : <PasteForm list={list} />}

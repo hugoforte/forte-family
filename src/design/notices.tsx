@@ -2,6 +2,7 @@ import { Component, useEffect, useLayoutEffect, useRef, useState, type ReactNode
 import { useLocation } from "react-router-dom";
 import { ConvexError } from "convex/values";
 import { userMessage, whatFailed } from "../lib/errors";
+import { LoadAgainButton } from "../pages/LoadAgain";
 import { OldState } from "./lastAnswer";
 
 // The time, read again every minute and whenever the tab comes back into
@@ -74,7 +75,7 @@ export function KeepMenu({ isApp = false, children }: { isApp?: boolean; childre
 
 // An app that stayed open may ask for what a newer backend does not have any more, and no
 // try helps then.
-const NEWER = "close the app and open it again: there may be a newer version of it.";
+const NEWER = "load the page again: there may be a newer version of the app.";
 const ofPage = (isAgain: boolean) => `Something went wrong on our side. Try again in a moment, or open another page.${isAgain ? ` If it keeps failing, save what you wrote on other pages. Then ${NEWER}` : ""}`;
 const ofApp = (isAgain: boolean) => `Something went wrong on our side. Try again in a moment.${isAgain ? ` If it keeps failing, ${NEWER}` : ""}`;
 
@@ -100,6 +101,7 @@ function PageFailed({ error, isApp, isAgain, onAgain }: { error: unknown; isApp:
       >
         Try again
       </button>
+      {isAgain && !(error instanceof ConvexError) && <LoadAgainButton />}
     </>
   );
   if (isApp) {

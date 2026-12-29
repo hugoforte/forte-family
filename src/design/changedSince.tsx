@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { LoadAgain } from "../pages/LoadAgain";
 
 // What the forms that change a Chore, a Reward, a Task, an Item, a Recipe, a Note, a
 // Project, a Project Template, a Workout, a Program, an Observation, a Visit, a
@@ -32,10 +33,14 @@ export function PageMessage({ message, role = "status", takesFocus = false }: { 
     if ((lost || takesFocus) && (document.activeElement === null || document.activeElement === document.body)) ref.current?.focus();
   }, [message, lost, takesFocus]);
   if (!message) return null;
+  const said = typeof message === "string" ? message : message.lost;
   return (
-    <p ref={ref} role={role} tabIndex={-1} className={`form-msg status-msg ${lost ? "lost-msg" : ""}`}>
-      {typeof message === "string" ? message : message.lost}
-    </p>
+    <>
+      <p ref={ref} role={role} tabIndex={-1} className={`form-msg status-msg ${lost ? "lost-msg" : ""}`}>
+        {said}
+      </p>
+      <LoadAgain said={said} />
+    </>
   );
 }
 
@@ -102,7 +107,16 @@ export function SaveProblem({
   children: ReactNode;
 }) {
   const nowId = useId();
-  if (!changed || pending) return error && <p role="alert" className="form-msg alert-msg">{error}</p>;
+  if (!changed || pending) {
+    return (
+      error && (
+        <>
+          <p role="alert" className="form-msg alert-msg">{error}</p>
+          <LoadAgain said={error} />
+        </>
+      )
+    );
+  }
   return (
     <div className="card warn">
       <p role="alert" className="meta">

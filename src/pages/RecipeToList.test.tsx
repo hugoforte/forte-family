@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { ConvexError } from "convex/values";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { OLD_PAGE } from "../../convex/lib/shopping";
 import { MAX_OPEN_ITEMS } from "../../convex/lib/shoppingRules";
 import App from "../App";
 import { leftBehind } from "../test/leftBehind";
@@ -193,6 +194,9 @@ describe("the Ingredients of a Recipe", () => {
     await send();
     expect(alerts()).toEqual(["The Ingredients are not on the Shopping List. Access to Food is See: no changes"]);
     expect(rows()[0]).toMatch(/^✓ onions/);
+    shop.failure = new ConvexError(OLD_PAGE);
+    await send();
+    expect(screen.getByRole("button", { name: "Load the page again" })).toBeInTheDocument();
     await send();
     shop.failure = new Error("Server Error");
     await press("Take them back");
