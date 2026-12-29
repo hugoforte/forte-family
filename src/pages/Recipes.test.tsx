@@ -446,6 +446,7 @@ describe("one Recipe", () => {
     const START = { Ingredients: 300, Steps: 900 } as Record<string, number>;
     beforeEach(() => {
       y = 0;
+      START.Steps = 900;
       vi.spyOn(window, "innerHeight", "get").mockReturnValue(800);
       vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
         return { top: START[this.textContent!] - y } as DOMRect;
@@ -492,7 +493,23 @@ describe("one Recipe", () => {
       y = 300;
       go("Steps");
       expect(y).toBe(550);
-      START.Steps = 900;
+    });
+
+    it("goes back to the step also from few Ingredients, with the steps in sight below them", () => {
+      START.Steps = 480;
+      show("/food/recipe/soup");
+      y = 880;
+      go("Ingredients");
+      expect(y).toBe(300);
+      // A thumb moves the page a little.
+      y = 310;
+      go("Steps");
+      expect(y).toBe(880);
+      // Whoever scrolls on to the steps is in them, and goes to their start.
+      go("Ingredients");
+      y = 700;
+      go("Steps");
+      expect(y).toBe(480);
     });
 
     it("moves at once, and not where there is nothing to go to", () => {

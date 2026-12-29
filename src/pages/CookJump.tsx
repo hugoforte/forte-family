@@ -9,10 +9,14 @@ type Part = (typeof PARTS)[number];
 export function CookJump({ headings }: { headings: Record<Part, RefObject<HTMLHeadingElement | null>> }) {
   // How far below its heading the top of the window was in each.
   const left = useRef<Partial<Record<Part, number>>>({});
+  const pressed = useRef<Part | null>(null);
   const topOf = (part: Part) => headings[part].current!.getBoundingClientRect().top;
 
   function go(part: Part) {
-    const here: Part = topOf("Steps") <= window.innerHeight / 4 ? "Steps" : "Ingredients";
+    // Below few Ingredients the steps begin high up, also for whoever went to the Ingredients.
+    const edge = pressed.current === "Ingredients" ? 0 : window.innerHeight / 4;
+    const here: Part = topOf("Steps") <= edge ? "Steps" : "Ingredients";
+    pressed.current = part;
     if (here !== part) left.current[here] = -topOf(here);
     const further = here === part ? 0 : (left.current[part] ?? 0);
     // A screen reader goes on from there, and the place does not change with it.
