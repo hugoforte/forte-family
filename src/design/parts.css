@@ -527,6 +527,20 @@
   .amount { color: var(--ff-ink); }
   /* A Recipe to cook with: read from an arm's length, a line at a time. */
   .list.cook > li { display: block; padding: 0.75rem min(1rem, 16px); font-size: 1.25rem; line-height: 1.75rem; overflow-wrap: anywhere; }
+  /* From the Ingredients to the steps and back, under the thumb: as high as a wet finger
+     needs, and no wider with large text than two of them beside each other. On a laptop
+     both are in sight. */
+  .cook-jump { display: flex; gap: 8px; padding: 6px; border-radius: var(--ff-r); background: var(--ff-card); box-shadow: 0 0 0 1px var(--ff-line); }
+  .cook-jump > .btn { flex: 1 1 50%; min-width: 0; min-height: 56px; padding: 0 4px; font-size: min(1.0625rem, 6.2vw); }
+  .page:has(.cook-jump) h2 { scroll-margin-top: calc(0.5rem + env(safe-area-inset-top)); }
+  @media (min-height: 22rem) and (max-width: 1023.98px) {
+    .cook-jump { position: sticky; bottom: calc(var(--ff-over-tabs, 5.25rem) + env(safe-area-inset-bottom)); z-index: 2; }
+    /* Not the two themselves, or the page would move when the focus comes to one. */
+    .page:has(.cook-jump) :is(a, button, input):not(.cook-jump > .btn) { scroll-margin-bottom: 6rem; }
+  }
+  @media (min-width: 1024px) {
+    .cook-jump { display: none; }
+  }
   .cook-head { margin-top: 0.5rem; font-size: 1.125rem; line-height: 1.5rem; font-weight: var(--ff-bold); overflow-wrap: anywhere; }
   .list > .item-form { display: block; padding: 0.75rem; background: var(--ff-sunken); }
   /* A long name takes a second line before its button does. */
@@ -1005,7 +1019,7 @@
   /* Paper is the page. */
   @media print {
     html { background: none !important; }
-    .tabbar, .skip-link { display: none; }
+    .tabbar, .skip-link, .cook-jump { display: none; }
     .week-moves, .week-today { display: none; }
     .day, .ev { break-inside: avoid; }
     .ev-title { display: block; }

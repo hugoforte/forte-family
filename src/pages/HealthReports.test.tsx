@@ -343,6 +343,11 @@ describe("an open report", () => {
     state.read.mockRejectedValueOnce(new Error("[CONVEX A] Server Error"));
     click("Try again");
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("The file could not load. A large one needs a good connection. If it goes on like this, close the app and open it again."));
+    // It can be the connection, and without one the page would not come back.
+    expect(screen.queryByRole("button", { name: "Load the page again" })).toBeNull();
+    state.read.mockRejectedValueOnce(new ConvexError("This app does not know this kind of file. Close it and open it again."));
+    click("Try again");
+    expect(await screen.findByRole("button", { name: "Load the page again" })).toBeInTheDocument();
     click("Try again");
     await screen.findByText("file of d1, page 1");
   });

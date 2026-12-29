@@ -108,7 +108,7 @@ const START = {
   isBefore: false,
   // A change waits for this, when a test sets it.
   answer: null as Promise<void> | null,
-  connection: { isWebSocketConnected: true, connectionRetries: 0 },
+  connection: { isWebSocketConnected: true, connectionRetries: 0 } as { isWebSocketConnected: boolean; connectionRetries: number; hasInflightRequests?: boolean },
   // The changes that a page shows before they are answered.
   ahead: [] as { shows: Shows; args: Asked }[],
 };
@@ -653,7 +653,13 @@ export const convexReact = {
       return answer;
     },
   }),
-  usePaginatedQuery: () => ({ results: [], status: "LoadingFirstPage", loadMore: () => {} }),
+  // All of it at once, when a test sets the answer.
+  usePaginatedQuery: (query: Query) => {
+    useLive();
+    const results = backend.answers[getFunctionName(query)];
+    if (results instanceof Error) throw results;
+    return { results: results ?? [], status: results ? "Exhausted" : "LoadingFirstPage", loadMore: () => {} };
+  },
   useMutation: (mutation: Query) =>
     Object.assign(
       async (args: Asked) => {

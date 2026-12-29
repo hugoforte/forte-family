@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { ConvexError } from "convex/values";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { OLD_PAGE } from "../../convex/lib/shopping";
 import { MAX_OPEN_ITEMS } from "../../convex/lib/shoppingRules";
 import App from "../App";
 import { leftBehind } from "../test/leftBehind";
@@ -219,6 +220,9 @@ describe("a pasted list", () => {
     await send();
     expect(alerts()).toEqual(["Your list is not on the Shopping List. Access to Food is See: no changes"]);
     expect(box().value).toBe("Eggs");
+    shop.failure = new ConvexError(OLD_PAGE);
+    await send();
+    expect(screen.getByRole("button", { name: "Load the page again" })).toBeInTheDocument();
     await send();
     expect(alerts()).toEqual([]);
     shop.failure = new Error("Server Error");

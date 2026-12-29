@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
+import { useMutation, usePaginatedQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
@@ -20,7 +20,8 @@ import {
 import { LoadedCurrent, PageMessage, SaveProblem, useEditing, useNotifyWhileShown, type Editing, type Message, type Notify } from "../design/changedSince";
 import { Empty } from "../design/Empty";
 import { NamesLost, UnnamedOption, useMembers } from "../design/familyNames";
-import { ShowErrorMessage } from "../design/notices";
+import { useLastAnswer } from "../design/lastAnswer";
+import { orAgain, PagePart, ShowErrorMessage } from "../design/notices";
 import { useOutcome, withOutcome } from "../design/outcome";
 import { TrainingNav } from "../design/trainingUi";
 import { userMessage } from "../lib/errors";
@@ -58,7 +59,7 @@ export function Training({ viewer }: { viewer: Doc<"members"> }) {
 
 function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
   const { members, isLost } = useMembers();
-  const catalog = useQuery(api.exercises.catalog, {});
+  const catalog = useLastAnswer(api.exercises.catalog, {});
   const setUnit = useMutation(api.workouts.setWeightUnit);
   const [whose, setWhose] = useState<string>(viewer._id);
   // Open with what to start from: nothing, or a Program's next workout, which
@@ -117,17 +118,18 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
           )}
 
           {!logging && (
-            <ProgramCard
-              key={memberId ?? viewer._id}
-              memberId={memberId ?? viewer._id}
-              own={(memberId ?? viewer._id) === viewer._id}
-              unit={unit}
-              notify={atTop}
-              onLog={(prefill) => {
-                clear();
-                setLogging({ prefill });
-              }}
-            />
+            <PagePart key={memberId ?? viewer._id} what="The Program" failed={orAgain} closesPage>
+              <ProgramCard
+                memberId={memberId ?? viewer._id}
+                own={(memberId ?? viewer._id) === viewer._id}
+                unit={unit}
+                notify={atTop}
+                onLog={(prefill) => {
+                  clear();
+                  setLogging({ prefill });
+                }}
+              />
+            </PagePart>
           )}
         </div>
 
@@ -167,7 +169,9 @@ function TrainingContent({ viewer }: { viewer: Doc<"members"> }) {
 
           <div className="section gap-3">
             <h2>History</h2>
-            <History key={whose} listed={listed} memberId={memberId} viewer={viewer} catalog={catalog.exercises} unit={unit} outcome={outcome} isBusy={isBusy} say={say} run={run} />
+            <PagePart key={whose} what="The History" failed={orAgain} closesPage>
+              <History listed={listed} memberId={memberId} viewer={viewer} catalog={catalog.exercises} unit={unit} outcome={outcome} isBusy={isBusy} say={say} run={run} />
+            </PagePart>
           </div>
         </div>
       </div>

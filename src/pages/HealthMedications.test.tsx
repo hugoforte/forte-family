@@ -652,6 +652,85 @@ describe("the list of Medications", () => {
     expect(state.calls).toEqual([["health:removeMedication", { medicationId: "old", version: 4 }]]);
   });
 
+  it("says what came of a delete where the row was, with the focus there, also when it was the last one", async () => {
+    const old = (id: string, name: string) => medication(id, name, {}, { stoppedAt: day(17) });
+    state.medications.dana = [old("a", "Pink syrup"), old("b", "Blue drops")];
+    state.result = { status: "applied" };
+    state.effect = () => void state.medications.dana.pop();
+    show();
+    const words = () => rows("Stopped").map((row) => row.replace(/Stopped .*/, "").trim());
+    for (const [name, left] of [["Blue drops", ["Pink syrup 10 mg", "Medication deleted."]], ["Pink syrup", ["Medication deleted."]]] as const) {
+      const pressed = button(`Delete ${name}`);
+      pressed.focus();
+      fireEvent.click(pressed);
+      await act(async () => {});
+      expect(words()).toEqual(left);
+      expect(within(screen.getByRole("list", { name: "Stopped" })).getByRole("status")).toHaveFocus();
+    }
+    // It is of the change before, once a form opens.
+    fireEvent.click(button("Add a Medication"));
+    fireEvent.click(button("Cancel"));
+    expect(screen.queryByText("Medication deleted.")).toBeNull();
+    state.medications.dana = [old("a", "Pink syrup"), old("b", "Blue drops")];
+    refresh();
+    fireEvent.click(button("Delete Blue drops"));
+    await said("Medication deleted.");
+    fireEvent.click(button("Add Pink syrup again"));
+    fireEvent.click(button("Cancel"));
+    expect(screen.queryByText("Medication deleted.")).toBeNull();
+  });
+
+  it("says one thing at a time, in the list or at the top", async () => {
+    const [ASKED, BACK] = ["You asked a Parent to delete a Medication. It stays here until a Parent says yes.", "Taken back: Pink syrup."];
+    state.medications.theo = [medication("a", "Pink syrup", {}, { stoppedAt: day(17) })];
+    state.result = { status: "proposed" };
+    show(undefined, theo);
+    for (let i = 0; i < 2; i++) {
+      state.effect = () => void (state.asked.theo = [{ proposalId: "p1", ask: "delete", medicationId: "a" }]);
+      fireEvent.click(button("Ask a Parent to delete Pink syrup"));
+      await said(ASKED);
+      expect(screen.queryByText(BACK)).toBeNull();
+      state.effect = () => void (state.asked.theo = []);
+      fireEvent.click(button("Take it back: Pink syrup"));
+      await said(BACK);
+      expect(screen.queryByText(ASKED)).toBeNull();
+    }
+  });
+
+  it("stays with the Member until a delete is done", async () => {
+    let go = () => {};
+    state.answer = new Promise((resolve) => (go = resolve));
+    state.medications.dana = [medication("old", "Pink syrup", {}, { stoppedAt: day(17) })];
+    state.result = { status: "applied" };
+    show();
+    fireEvent.click(button("Delete Pink syrup"));
+    expect(button("Theo")).toBeDisabled();
+    await act(async () => go());
+    expect(button("Theo")).toBeEnabled();
+  });
+
+  it("says one thing at a time also when a delete is done while a form is open", async () => {
+    for (const isSaved of [true, false]) {
+      let go = () => {};
+      state.answer = new Promise((resolve) => (go = resolve));
+      state.medications.dana = [medication("old", "Pink syrup", {}, { stoppedAt: day(17) })];
+      state.result = { status: "applied" };
+      show();
+      fireEvent.click(button("Delete Pink syrup"));
+      fireEvent.click(button("Add a Medication"));
+      await act(async () => go());
+      state.answer = null;
+      if (isSaved) {
+        type("Name", "White tablet");
+        type("Time 1", "08:00");
+      }
+      fireEvent.click(button(isSaved ? "Add" : "Cancel"));
+      await said(isSaved ? "Medication added." : "Medication deleted.");
+      expect(screen.queryAllByText(/^Medication (added|deleted)\.$/)).toHaveLength(1);
+      cleanup();
+    }
+  });
+
   it("adds a stopped one again as a new one, with what it had", async () => {
     state.medications.dana = [medication("old", "Pink syrup", { amount: "5 ml", times: [495], days: [1, 5] }, { stoppedAt: day(17) })];
     state.result = { status: "applied" };

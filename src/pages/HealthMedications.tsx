@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -10,6 +10,7 @@ import type { Notify } from "../design/changedSince";
 import { Empty } from "../design/Empty";
 import { NoConnection, type Person } from "../design/healthUi";
 import { PagePart, useNow } from "../design/notices";
+import { useOutcome, withOutcome } from "../design/outcome";
 import { userMessage } from "../lib/errors";
 import { schedulesAt } from "../lib/medications";
 import { formatDate } from "../lib/time";
@@ -41,7 +42,9 @@ export function HealthMedications({ viewer }: { viewer: Doc<"members"> }) {
           person={person}
           people={people}
           notify={notify}
+          clear={clear}
           during={during}
+          isHidden={medication.form !== null}
           onOpen={(opened) => {
             clear();
             medication.open(person._id, opened);
@@ -60,8 +63,10 @@ function Lists({
   viewer,
   person,
   people,
-  notify,
+  notify: sayAtTop,
+  clear,
   during,
+  isHidden,
   onOpen,
   onAddAgain,
 }: {
@@ -69,13 +74,42 @@ function Lists({
   person: Person;
   people: Person[];
   notify: Notify;
+  clear: () => void;
   during: During;
+  // While a form is open.
+  isHidden: boolean;
   onOpen: (medication: Medication | null) => void;
   onAddAgain: (stopped: Medication) => void;
 }) {
   const lists: FunctionReturnType<typeof api.health.medications> | undefined = useQuery(api.health.medications, { memberId: person._id, knowsEvery: true });
   const now = useNow(lists?.taken.map(({ schedules }) => schedules[schedules.length - 1].from).join());
   const asked = useQuery(api.health.medicationsAsked, { memberId: person._id, knowsEvery: true });
+  // What came of a delete is said where the row was, and all else at the top of the page:
+  // one at a time.
+  const { outcome, say, clear: clearHere } = useOutcome();
+  const notify: Notify = (message) => {
+    clearHere();
+    sayAtTop(message);
+  };
+  // The delete may be done after a form was opened: what comes of that form then takes the
+  // place of these words, which it does at the top.
+  const hidden = useRef(isHidden);
+  useLayoutEffect(() => {
+    hidden.current = isHidden;
+  }, [isHidden]);
+  const sayDeleted = (message: string, at: number) => {
+    if (hidden.current) return sayAtTop(message);
+    clear();
+    say({ list: "Stopped", at }, message);
+  };
+  const open = (medication: Medication | null) => {
+    clearHere();
+    onOpen(medication);
+  };
+  const addAgain = (medication: Medication) => {
+    clearHere();
+    onAddAgain(medication);
+  };
   if (!lists || !asked) return <p role="status" className="meta">Loading…</p>;
 
   const { taken, stopped, moreStopped, reach } = lists;
@@ -114,7 +148,7 @@ function Lists({
           ) : (
             <ul aria-label={`Medications${of}`} className="list">
               {taken.map((medication) => (
-                <TakenRow key={medication._id} {...row} medication={medication} ask={askAbout(medication)} onOpen={onOpen} />
+                <TakenRow key={medication._id} {...row} medication={medication} ask={askAbout(medication)} onOpen={open} />
               ))}
             </ul>
           )}
@@ -125,15 +159,13 @@ function Lists({
             </>
           )}
         </Section>
-        <button type="button" data-opens="new" onClick={() => onOpen(null)} className="btn btn-secondary btn-block">
+        <button type="button" data-opens="new" onClick={() => open(null)} className="btn btn-secondary btn-block">
           Add a Medication
         </button>
-        {stopped.length > 0 && (
+        {(stopped.length > 0 || outcome) && (
           <Section title={`Stopped${of}`} aside={null}>
             <ul aria-label={`Stopped${of}`} className="list">
-              {stopped.map((medication) => (
-                <StoppedRow key={medication._id} {...row} medication={medication} ask={askAbout(medication)} onAddAgain={onAddAgain} />
-              ))}
+              {withOutcome("Stopped", stopped.map((medication, at) => <StoppedRow key={medication._id} {...row} medication={medication} ask={askAbout(medication)} onDeleted={(message) => sayDeleted(message, at)} during={during} onAddAgain={addAgain} />), outcome)}
             </ul>
             {moreStopped && <p className="meta">Earlier ones are kept, and do not fit here.</p>}
           </Section>
@@ -174,7 +206,7 @@ function TakenRow({ viewer, person, people, now, notify, medication, ask, onOpen
   );
 }
 
-function StoppedRow({ viewer, person, people, now, notify, medication, ask, onAddAgain }: RowProps & { onAddAgain: (stopped: Medication) => void }) {
+function StoppedRow({ viewer, person, people, now, notify, medication, ask, onDeleted, during, onAddAgain }: RowProps & { onDeleted: (message: string) => void; during: During; onAddAgain: (stopped: Medication) => void }) {
   const { _id: medicationId, name, version, stoppedAt } = medication;
   const { amount } = lastSchedule(medication);
   const isChild = viewer.role === "child";
@@ -187,8 +219,8 @@ function StoppedRow({ viewer, person, people, now, notify, medication, ask, onAd
     if (!window.confirm(isChild ? `Ask a Parent to delete ${name}?` : `Delete ${name}, with every Dose marked for it?`)) return;
     setError(null);
     setDeleting(true);
-    remove({ medicationId, version })
-      .then(({ status }) => notify(status === "proposed" ? "You asked a Parent to delete a Medication. It stays here until a Parent says yes." : "Medication deleted."))
+    during(remove({ medicationId, version }))
+      .then(({ status }) => onDeleted(status === "proposed" ? "You asked a Parent to delete a Medication. It stays here until a Parent says yes." : "Medication deleted."))
       .catch((err: unknown) => setError(userMessage(err)))
       .finally(() => setDeleting(false));
   }

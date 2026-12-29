@@ -3,6 +3,7 @@ import { ConvexError } from "convex/values";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIRST_ORDER } from "../../convex/lib/aisles";
+import { OLD_PAGE } from "../../convex/lib/shopping";
 import App from "../App";
 import { leftBehind } from "../test/leftBehind";
 import { doneBy, edited, elsewhere, holdLine, item, listNow, refresh, shop, startShop } from "../test/shoppingBackend";
@@ -395,6 +396,13 @@ describe("a tick", () => {
     await add("Eggs");
     expect(JSON.stringify(logged.mock.calls)).toMatch(/An Item could not be added/);
     expect(JSON.stringify(logged.mock.calls)).not.toMatch(/Milk|Eggs/);
+  });
+
+  it("that is refused on a page from before an update has the button that loads the page again", async () => {
+    show();
+    shop.failure = new ConvexError(OLD_PAGE);
+    await tick("Milk");
+    expect(screen.getByRole("button", { name: "Load the page again" })).toBeInTheDocument();
   });
 
   it("that is refused because the Access is See by now says so there too", async () => {

@@ -2,6 +2,8 @@ import { Component, useEffect, useLayoutEffect, useRef, useState, type ReactNode
 import { useLocation } from "react-router-dom";
 import { ConvexError } from "convex/values";
 import { userMessage, whatFailed } from "../lib/errors";
+import { LoadAgainButton } from "../pages/LoadAgain";
+import { OldState } from "./lastAnswer";
 
 // The time, read again every minute and whenever the tab comes back into
 // view, so a tab left open for days shows a notice once it is due. Read again
@@ -34,7 +36,7 @@ export class ShowErrorMessage extends Component<{ children: ReactNode }, { error
   }
 
   render() {
-    return this.state.error ? <p role="alert" className="refusal">{userMessage(this.state.error)}</p> : this.props.children;
+    return this.state.error ? <p role="alert" className="refusal">{userMessage(this.state.error)}</p> : <OldState>{this.props.children}</OldState>;
   }
 }
 
@@ -73,7 +75,7 @@ export function KeepMenu({ isApp = false, children }: { isApp?: boolean; childre
 
 // An app that stayed open may ask for what a newer backend does not have any more, and no
 // try helps then.
-const NEWER = "close the app and open it again: there may be a newer version of it.";
+const NEWER = "load the page again: there may be a newer version of the app.";
 const ofPage = (isAgain: boolean) => `Something went wrong on our side. Try again in a moment, or open another page.${isAgain ? ` If it keeps failing, save what you wrote on other pages. Then ${NEWER}` : ""}`;
 const ofApp = (isAgain: boolean) => `Something went wrong on our side. Try again in a moment.${isAgain ? ` If it keeps failing, ${NEWER}` : ""}`;
 
@@ -99,6 +101,7 @@ function PageFailed({ error, isApp, isAgain, onAgain }: { error: unknown; isApp:
       >
         Try again
       </button>
+      {isAgain && !(error instanceof ConvexError) && <LoadAgainButton />}
     </>
   );
   if (isApp) {
@@ -122,8 +125,9 @@ function PageFailed({ error, isApp, isAgain, onAgain }: { error: unknown; isApp:
 // One part of a page that is about several Areas. A part the backend refuses,
 // as it does with a ConvexError for an Area a Parent turned Off for this
 // Member, is left out. One that fails says so, and the rest of the page stays.
-// `again` shows the part anew, so that it asks once more.
-export class PagePart extends Component<{ what: string; failed: (message: ReactNode, again: () => void) => ReactNode; children: ReactNode }, { error: unknown }> {
+// `again` shows the part anew, so that it asks once more. With `closesPage` the part is of
+// the page's own Area: what refuses it closes the page, which says the reason.
+export class PagePart extends Component<{ what: string; failed: (message: ReactNode, again: () => void) => ReactNode; closesPage?: boolean; children: ReactNode }, { error: unknown }> {
   state: { error: unknown } = { error: null };
 
   static getDerivedStateFromError(error: unknown) {
@@ -137,10 +141,23 @@ export class PagePart extends Component<{ what: string; failed: (message: ReactN
   render() {
     const { error } = this.state;
     if (!error) return this.props.children;
-    if (error instanceof ConvexError) return null;
+    if (error instanceof ConvexError) {
+      if (this.props.closesPage) throw error;
+      return null;
+    }
     return this.props.failed(<p role="alert" className="refusal">{this.props.what} could not load.</p>, () => this.setState({ error: null }));
   }
 }
+
+// What a section of a page says in the place of its list, under its own heading.
+export const orAgain = (message: ReactNode, again: () => void) => (
+  <>
+    {message}
+    <button type="button" onClick={again} className="btn btn-secondary">
+      Try again
+    </button>
+  </>
+);
 
 // A notice that cannot load, such as when production's Convex functions are
 // older than this page, shows nothing rather than taking every page down.

@@ -4,6 +4,7 @@ import { ConvexError } from "convex/values";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc } from "../../convex/_generated/dataModel";
+import { queriesFrom } from "../test/queriesFrom";
 
 const gym = { id: "fake", name: "Fake Gym", fields: [
   { name: "email", label: "Email", secret: false },
@@ -31,14 +32,14 @@ vi.mock("convex/react", () => {
     return state.result;
   };
   return {
-    useQuery: (query: Parameters<typeof getFunctionName>[0], args: unknown) => {
+    useQueries: queriesFrom((query, args) => {
       const name = getFunctionName(query);
       state.queried.push([name, args]);
       if (name === "connections:available") return state.available;
       if (name === "connections:mine") return state.mine;
-      if (name === "connections:children") return args === "skip" ? undefined : state.children;
+      if (name === "connections:children") return state.children;
       throw new Error(`Unexpected query ${name}`);
-    },
+    }),
     useMutation: call,
     useAction: call,
   };
@@ -106,7 +107,7 @@ describe("Connections", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Fake Gym was disconnected.");
     expect(state.calls).toEqual([["connections:disconnect", { connectionId: "c1" }]]);
     // A Child is not asked for the Children's Connections.
-    expect(state.queried).toContainEqual(["connections:children", "skip"]);
+    expect(state.queried.map(([name]) => name)).not.toContain("connections:children");
   });
 
   it("lets the Member resume a paused Connection", async () => {

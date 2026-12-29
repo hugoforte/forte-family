@@ -7,6 +7,7 @@ import { NoConnection } from "../design/healthUi";
 import { ShowErrorMessage } from "../design/notices";
 import { userMessage } from "../lib/errors";
 import { PART_NAMES, WEEK_NAME } from "../lib/meetings";
+import { LoadAgain } from "./LoadAgain";
 
 export const MEETING_PARTS_PATH = "/meetings/parts";
 
@@ -70,6 +71,7 @@ function Switches() {
           </div>
         ))}
         {error && <p role="alert" className="form-msg alert-msg">{error}</p>}
+        <LoadAgain said={error} />
         {!error && (isSaving || isSaved) && <p role="status" className="form-msg status-msg">{isSaving ? "Saving…" : "Saved."}</p>}
       </fieldset>
       <p className="meta">Your phone shows no more there than that of a Child, because it may lie on the table. Somebody sees less when Access is Off for them. A part with nothing in it is not there. The Parents&apos; Meeting has none of this.</p>

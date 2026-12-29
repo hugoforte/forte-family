@@ -440,6 +440,102 @@ describe("one Recipe", () => {
     expect(leftBehind(document.title, router.state.location, history.state, { ...localStorage })).not.toMatch(/soup"?[^"]*Lentil|Lentil/);
   });
 
+  describe("in the kitchen", () => {
+    // The Ingredients begin 300 down the page and the steps 900, in a window of 800.
+    let y: number;
+    const START = { Ingredients: 300, Steps: 900 } as Record<string, number>;
+    beforeEach(() => {
+      y = 0;
+      START.Steps = 900;
+      vi.spyOn(window, "innerHeight", "get").mockReturnValue(800);
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+        return { top: START[this.textContent!] - y } as DOMRect;
+      });
+      vi.spyOn(window, "scrollY", "get").mockImplementation(() => y);
+      vi.mocked(window.scrollTo).mockImplementation((...at: unknown[]) => {
+        if (typeof at[0] === "object") y = (at[0] as ScrollToOptions).top!;
+      });
+      HTMLElement.prototype.scrollIntoView = vi.fn(function (this: HTMLElement) {
+        y = START[this.textContent!];
+      });
+    });
+    afterEach(() => void Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView"));
+    const go = (part: string) => fireEvent.click(within(screen.getByRole("group", { name: "Go to" })).getByRole("button", { name: part }));
+
+    it("goes to the steps and to the Ingredients, and back to where it was in each", () => {
+      show("/food/recipe/soup");
+      go("Steps");
+      expect(y).toBe(900);
+      expect(screen.getByRole("heading", { level: 2, name: "Steps" })).toHaveFocus();
+      // Some steps further on, one looks at the Ingredients.
+      y = 1500;
+      go("Ingredients");
+      expect(y).toBe(300);
+      expect(screen.getByRole("heading", { level: 2, name: "Ingredients" })).toHaveFocus();
+      y = 450;
+      go("Steps");
+      expect(y).toBe(1500);
+      go("Ingredients");
+      expect(y).toBe(450);
+      // Pressed again it goes to the start.
+      go("Ingredients");
+      expect(y).toBe(300);
+    });
+
+    it("begins at the start of what was not read yet, and takes no other movement for one of its own", () => {
+      show("/food/recipe/soup");
+      // The Ingredients are still below the top, so all of them come into sight.
+      go("Steps");
+      go("Ingredients");
+      expect(y).toBe(300);
+      // Few Ingredients: the steps begin in sight, and what one reads is above them.
+      START.Steps = 550;
+      y = 300;
+      go("Steps");
+      expect(y).toBe(550);
+    });
+
+    it("goes back to the step also from few Ingredients, with the steps in sight below them", () => {
+      START.Steps = 480;
+      show("/food/recipe/soup");
+      y = 880;
+      go("Ingredients");
+      expect(y).toBe(300);
+      // A thumb moves the page a little.
+      y = 310;
+      go("Steps");
+      expect(y).toBe(880);
+      // Whoever scrolls on to the steps is in them, and goes to their start.
+      go("Ingredients");
+      y = 700;
+      go("Steps");
+      expect(y).toBe(480);
+    });
+
+    it("moves at once, and not where there is nothing to go to", () => {
+      show("/food/recipe/soup");
+      go("Steps");
+      expect(HTMLElement.prototype.scrollIntoView).toHaveBeenLastCalledWith({ block: "start", behavior: "instant" });
+      // The focus alone moves nothing, or the place would be another one.
+      const focus = vi.spyOn(HTMLElement.prototype, "focus");
+      go("Steps");
+      expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+      y = 1200;
+      go("Ingredients");
+      go("Steps");
+      expect(window.scrollTo).toHaveBeenLastCalledWith({ top: 1200, behavior: "instant" });
+      cleanup();
+      // One has no steps, and one no Ingredients.
+      startShop([], [waffles, recipe("toast", "Toast", { steps: "1. Toast it." })]);
+      for (const [id, name] of [["waffles", "Waffles"], ["toast", "Toast"]]) {
+        show(`/food/recipe/${id}`);
+        expect(heading()).toBe(name);
+        expect(screen.queryByRole("group", { name: "Go to" })).toBeNull();
+        cleanup();
+      }
+    });
+  });
+
   it("keeps the screen on for whoever cooks", async () => {
     const request = vi.fn(async () => ({ release: async () => {}, addEventListener: () => {} }));
     Object.defineProperty(navigator, "wakeLock", { value: { request }, configurable: true });

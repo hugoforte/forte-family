@@ -9,6 +9,8 @@ import { backend, dana, refresh, startBackend, task } from "../test/taskBackend"
 
 vi.mock("convex/react", async () => (await import("../test/taskBackend")).convexReact);
 vi.mock("@workos-inc/authkit-react", () => ({ useAuth: () => ({ user: null, signOut: () => {} }) }));
+const loadAnew = vi.hoisted(() => vi.fn());
+vi.mock("../lib/signedOut", async (original) => ({ ...(await original<object>()), loadAnew }));
 // A page that fails when it is told to, as one does whose query is refused or is not there.
 const page = vi.hoisted(() => ({ error: null as Error | null, opened: 0 }));
 vi.mock("./Activity", async () => {
@@ -28,7 +30,8 @@ vi.mock("./Activity", async () => {
 });
 
 const OURS = "Something went wrong on our side. Try again in a moment, or open another page.";
-const NEWER = "If it keeps failing, save what you wrote on other pages. Then close the app and open it again: there may be a newer version of it.";
+const NEWER = "If it keeps failing, save what you wrote on other pages. Then load the page again: there may be a newer version of the app.";
+const anew = () => screen.queryByRole("button", { name: "Load the page again" });
 const fault = () => new Error("[CONVEX Q(activity:list)] [Request ID: 0123456789abcdef] Server Error");
 const heading = () => screen.queryAllByRole("heading", { level: 1 }).map((one) => one.textContent);
 const alerts = () => screen.queryAllByRole("alert").map((one) => one.textContent);
@@ -44,6 +47,8 @@ function show(at = "/activity") {
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  loadAnew.mockClear();
   localStorage.clear();
   startBackend([task("bins", "Take out the bins")]);
   backend.viewer = dana;
@@ -137,12 +142,37 @@ describe("a page that fails", () => {
   it("says how to get a newer app once it failed again, and not on another page", async () => {
     page.error = fault();
     const router = show();
+    expect(anew()).toBeNull();
     await act(async () => void fireEvent.click(again()));
     await act(async () => void fireEvent.click(again()));
     expect(alerts()).toEqual([`${OURS} ${NEWER}`]);
+    fireEvent.click(anew()!);
+    expect(window.confirm).not.toHaveBeenCalled();
+    expect(loadAnew).toHaveBeenCalledOnce();
     await go(router, "/tasks");
     await go(router, "/activity");
     expect(alerts()).toEqual([OURS]);
+    expect(anew()).toBeNull();
+  });
+
+  it("asks before it loads the app again over what is typed on another page", async () => {
+    const router = show("/tasks/task/bins");
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Change" })));
+    fireEvent.change(screen.getByRole("textbox", { name: "Task" }), { target: { value: "Take out both bins" } });
+    page.error = fault();
+    await go(router, "/activity");
+    await act(async () => void fireEvent.click(again()));
+    vi.mocked(window.confirm).mockReturnValue(false);
+    fireEvent.click(anew()!);
+    expect(window.confirm).toHaveBeenCalledWith("Load the page again? What you wrote about a Task is not saved.");
+    expect(loadAnew).not.toHaveBeenCalled();
+  });
+
+  it("loads nothing again where the backend refuses", async () => {
+    page.error = new ConvexError("You have no Access to Activity");
+    show();
+    await act(async () => void fireEvent.click(again()));
+    expect(anew()).toBeNull();
   });
 
   it("gives way to the sign-in once the session ended, and is gone after it", async () => {
@@ -182,7 +212,11 @@ describe("what fails outside of the pages", () => {
     expect(alerts()).toEqual(["Something went wrong on our side. Try again in a moment."]);
     expect(screen.getByRole("alert")).toHaveFocus();
     await act(async () => void fireEvent.click(again()));
-    expect(alerts()).toEqual(["Something went wrong on our side. Try again in a moment. If it keeps failing, close the app and open it again: there may be a newer version of it."]);
+    expect(alerts()).toEqual(["Something went wrong on our side. Try again in a moment. If it keeps failing, load the page again: there may be a newer version of the app."]);
+    // Nothing is left to ask about: every page and form went with the menu.
+    fireEvent.click(anew()!);
+    expect(window.confirm).not.toHaveBeenCalled();
+    expect(loadAnew).toHaveBeenCalledOnce();
     backend.answers = {};
     await act(async () => void fireEvent.click(again()));
     expect(heading()).toEqual(["Activity"]);

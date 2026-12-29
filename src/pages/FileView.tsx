@@ -4,6 +4,7 @@ import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api";
 import { userMessage } from "../lib/errors";
 import { openFile, prepare, type FileBytes, type OpenedFile } from "../lib/files";
+import { LoadAgain } from "./LoadAgain";
 
 // A file of Health on the page. Its bytes are held here alone: they are let go
 // when the page goes, or another file takes its place.
@@ -90,6 +91,8 @@ export function FileView({
             Try again
           </button>
         )}
+        {/* Without a connection the page would not come back. */}
+        <LoadAgain said={error === COULD_NOT_LOAD ? null : error} />
       </div>
     );
   }

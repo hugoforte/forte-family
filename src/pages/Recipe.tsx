@@ -7,6 +7,7 @@ import type { Doc } from "../../convex/_generated/dataModel";
 import { PageMessage, type Message } from "../design/changedSince";
 import { NoConnection } from "../design/healthUi";
 import { userMessage } from "../lib/errors";
+import { CookJump } from "./CookJump";
 import { useFormOnPage } from "./openForm";
 import { cookingText, pathOfRecipe, pathToList, RECIPES_PATH, useOpenRecipe, useOtherRecipe, useRecipePages, type Recipe } from "./openRecipe";
 import { OtherRecipe, RecipeForm } from "./RecipeForm";
@@ -126,6 +127,7 @@ function RecipeView({ recipe, viewer, message, onEdit, onDelete }: { recipe: Rec
   const { say } = useShoppingChanges();
   const other = useOtherRecipe(recipe._id);
   const { name, link, ingredients, steps } = recipe;
+  const headings = { Ingredients: useRef<HTMLHeadingElement>(null), Steps: useRef<HTMLHeadingElement>(null) };
   const facts = [cookingText(recipe), addedText(recipe, viewer)].filter(Boolean).join(" · ");
   return (
     <>
@@ -144,12 +146,13 @@ function RecipeView({ recipe, viewer, message, onEdit, onDelete }: { recipe: Rec
       <ScreenOn />
       <div className="columns">
         <div className="col">
-          <RecipeText name="Ingredients" text={ingredients} />
+          <RecipeText name="Ingredients" text={ingredients} headingRef={headings.Ingredients} />
         </div>
         <div className="col">
-          <RecipeText name="Steps" text={steps} asTyped />
+          <RecipeText name="Steps" text={steps} asTyped headingRef={headings.Steps} />
         </div>
       </div>
+      {hasLines(ingredients) && hasLines(steps) && <CookJump headings={headings} />}
       {recipe.change !== "refuse" && <WishForThis recipeId={recipe._id} name={name} />}
       {/* Whoever may change it, or ask for that, may do the same to delete it. */}
       {recipe.change !== "refuse" && other !== null && <OtherRecipe whose={other} />}
