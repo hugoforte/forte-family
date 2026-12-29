@@ -26,6 +26,27 @@ export async function forgetSeries(ctx: MutationCtx, projectId: Id<"projects">):
   for (const { _id } of await rowsOf(ctx, projectId)) await ctx.db.delete("taskSeries", _id);
 }
 
+// A Task that repeats is added in the change that ticks the one before it, so that tick
+// and its beginning are the same moment. This tells the series of which nothing is written
+// down: its repeat ended before these rows were there, or its done ones went to another
+// Project one by one. Nobody ticks a Task and adds one with the same words that fast.
+const SAME_MOMENT_MS = 1000;
+type Timed = { _id: Id<"tasks">; _creationTime: number; title: string; doneAt?: number };
+export function addedAtATick(tasks: readonly Timed[]): Id<"tasks">[][] {
+  // A Project can hold thousands, so none is compared with every other.
+  const keyOf = (title: string, at: number) => `${Math.floor(at / SAME_MOMENT_MS)} ${title}`;
+  const ticked = new Map(tasks.flatMap((task) => (task.doneAt === undefined ? [] : [[keyOf(task.title, task.doneAt), { ...task, doneAt: task.doneAt }]])));
+  const seriesAt = new Map<Id<"tasks">, Id<"tasks">[]>();
+  for (const { _id, _creationTime, title } of [...tasks].sort((a, b) => a._creationTime - b._creationTime)) {
+    const before = [-1, 0, 1].map((step) => ticked.get(keyOf(title, _creationTime + step * SAME_MOMENT_MS))).find((one) => one && one._id !== _id && Math.abs(_creationTime - one.doneAt) < SAME_MOMENT_MS);
+    if (!before) continue;
+    const series = seriesAt.get(before._id) ?? [before._id];
+    series.push(_id);
+    for (const id of [before._id, _id]) seriesAt.set(id, series);
+  }
+  return [...new Set(seriesAt.values())];
+}
+
 type One = { _id: Id<"tasks"> };
 // Of the done ones, newest first, those that stand for themselves: of each series the
 // newest, and none where an open one says it already.

@@ -27,7 +27,7 @@ import { atMinutes, dayOf, isTimeZone, minutesOfDay } from "./repeat";
 import { isChoreNow } from "./taskChores";
 import { ordersOf } from "./taskOrders";
 import { ruleOf } from "./taskRepeats";
-import { onceEach, seriesOf } from "./taskSeries";
+import { addedAtATick, onceEach, seriesOf } from "./taskSeries";
 import {
   decideProject,
   decideTask,
@@ -918,7 +918,7 @@ export async function readTemplate(ctx: QueryCtx, asking: Caller, templateId: st
 // ones. They stand as on the page of whoever saves it, those in no section first.
 export async function goingIn(ctx: QueryCtx, project: Doc<"projects">, { withDone, timeZone }: { withDone: boolean; timeZone: string }) {
   const [open, done] = [await inProject(ctx, project._id, "open").take(MAX_SHOWN_TASKS), withDone ? await inProject(ctx, project._id, "done").take(MAX_SHOWN_TASKS) : []];
-  const once = done.length === 0 ? [] : onceEach(open, done, [...(await seriesOf(ctx, project._id)), ...(await goingOnIn(ctx, open))]);
+  const once = done.length === 0 ? [] : onceEach(open, done, [...(await seriesOf(ctx, project._id)), ...(await goingOnIn(ctx, open)), ...addedAtATick([...open, ...done])]);
   const orders = await ordersOf(ctx, project._id, [...open, ...once].map(({ _id }) => _id));
   const sectionOf = (task: Doc<"tasks">) => project.sections.find(({ id }) => id === task.sectionId)?.id;
   const inOrder = (tasks: Doc<"tasks">[]) => {
